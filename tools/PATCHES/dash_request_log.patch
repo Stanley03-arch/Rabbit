@@ -1,0 +1,39 @@
+--- tools/rabbit_dashboard.py
++++ tools/rabbit_dashboard.py
+@@ -29,6 +29,10 @@
+ 
+ from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
+ 
++import sys
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from request_log import append_request_log, resolve_request_log
++
+ REPO_CANDIDATES = [
+     Path(__file__).resolve().parent.parent,
+     Path.cwd(),
+@@ -330,6 +334,7 @@
+     model: Path,
+     repo: Path,
+     tokenizer: Optional[Path] = None,
++    request_log: Optional[Path] = None,
+ ) -> Flask:
+     app = Flask(__name__, static_folder=str(repo / "web" / "static"), static_url_path="/static")
+ 
+@@ -510,6 +515,7 @@
+     ap.add_argument("--host", default="0.0.0.0")
+     ap.add_argument("--port", type=int, default=7860)
+     ap.add_argument("--share-hint", action="store_true", help="Print Colab proxy tip")
++    ap.add_argument("--request-log", default=None, help="JSONL request log path (or RABBIT_REQUEST_LOG)")
+     args = ap.parse_args()
+ 
+     repo = find_repo()
+@@ -540,7 +546,9 @@
+     except Exception as e:
+         print("warning: initial probe failed:", e)
+ 
+-    app = create_app(rabbit, model, repo, tokenizer)
++    req_log = resolve_request_log(args.request_log)
++    app = create_app(rabbit, model, repo, tokenizer, req_log)
+     print(f"Rabbit binary : {rabbit}")
+     print(f"Model         : {model}")
+     if tokenizer:

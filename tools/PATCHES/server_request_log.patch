@@ -1,0 +1,53 @@
+--- tools/rabbit_server.py
++++ tools/rabbit_server.py
+@@ -29,6 +29,10 @@
+ 
+ from flask import Flask, Response, jsonify, request, stream_with_context
+ 
++import sys
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from request_log import append_request_log, estimate_tokens, resolve_request_log
++
+ REPO_CANDIDATES = [
+     Path(__file__).resolve().parent.parent,
+     Path.cwd(),
+@@ -372,6 +376,7 @@
+     model: Path,
+     model_id: str,
+     tokenizer: Optional[Path] = None,
++    request_log: Optional[Path] = None,
+ ) -> Flask:
+     app = Flask(__name__)
+ 
+@@ -506,6 +511,13 @@
+ 
+         cid = "chatcmpl-" + uuid.uuid4().hex[:24]
+         created = int(time.time())
++        pt = estimate_tokens(prompt)
++        ct = estimate_tokens(reply)
++        append_request_log(request_log, {
++            "ts": created, "endpoint": "/v1/chat/completions", "stream": False,
++            "id": cid, "model": req_model, "prompt_tokens": pt, "completion_tokens": ct,
++            "total_tokens": pt + ct, "ok": True,
++        })
+         return jsonify(
+             {
+                 "id": cid,
+@@ -587,6 +599,7 @@
+     ap.add_argument("--host", default="0.0.0.0")
+     ap.add_argument("--port", type=int, default=8080)
+     ap.add_argument("--model-id", default="rabbit", help="Model id exposed in /v1/models")
++    ap.add_argument("--request-log", default=None, help="JSONL request log path (or RABBIT_REQUEST_LOG)")
+     args = ap.parse_args()
+ 
+     repo = find_repo()
+@@ -610,7 +623,9 @@
+             print(f"warning: tokenizer not found: {args.tokenizer}")
+             tokenizer = None
+ 
+-    app = create_app(rabbit, model, args.model_id, tokenizer)
++    req_log = resolve_request_log(args.request_log)
++    app = create_app(rabbit, model, args.model_id, tokenizer, req_log)
+     print(f"Rabbit binary : {rabbit}")
+     print(f"Model         : {model}")
+     if tokenizer:
