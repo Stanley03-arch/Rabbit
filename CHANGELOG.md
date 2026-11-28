@@ -1,3 +1,12 @@
+## [Unreleased]
+
+### Docs & contribution surface
+- Contribution infrastructure (issue/PR templates, CODE_OF_CONDUCT, expanded CONTRIBUTING)
+- Windows troubleshooting table in `docs/WINDOWS.md`
+- `docs/BENCHMARKS.md` stub for reproducible `rabbit bench --json` baselines
+- ROADMAP: near-term contribution targets for Phase G
+- README: stronger value prop, CI badge, links to benchmarks
+
 ## [0.4.28] - 2026-11-11
 
 ### Multi-model dashboard registry
