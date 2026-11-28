@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Bootstrap: loads gzip+base64 payload _rabbit_dashboard.py.gz.b64."""
+"""Rabbit engine dashboard — loads gzip payload from chunked base64 parts."""
 from __future__ import annotations
 import base64, gzip, pathlib, sys
-_payload = pathlib.Path(__file__).with_name("_rabbit_dashboard.py.gz.b64")
-if not _payload.is_file():
-    sys.stderr.write(f"missing payload: {_payload}\n")
+_dir = pathlib.Path(__file__).resolve().parent
+parts = []
+i = 0
+while True:
+    p = _dir / f"_dash_b64_{i}.txt"
+    if not p.is_file():
+        break
+    parts.append(p.read_text().strip())
+    i += 1
+if not parts:
+    sys.stderr.write("missing _dash_b64_*.txt payload chunks\n")
+    sys.stderr.write("Restore with: git checkout 2f4dded -- tools/rabbit_dashboard.py\n")
     sys.exit(1)
-_code = gzip.decompress(base64.b64decode(_payload.read_text().encode("ascii")))
+_code = gzip.decompress(base64.b64decode("".join(parts).encode("ascii")))
 exec(compile(_code, str(pathlib.Path(__file__).resolve()), "exec"), globals())
