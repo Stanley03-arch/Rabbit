@@ -11,6 +11,16 @@ Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) �
 [![Dashboard in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Stanley03-arch/Rabbit/blob/main/notebooks/rabbit_colab_dashboard.ipynb)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![CI](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml/badge.svg)](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml)
+
+---
+
+## Why Rabbit?
+
+- **Low RAM first** — dense in memory, experts streamed + LRU-cached (mmap or pread).
+- **Real MoE formats** — Mixtral, Qwen-style, DeepSeek shared experts, OLMoE via streaming HF converter.
+- **Usable surface** — CLI (`chat` / `bench` / `warm` / `stats`), OpenAI-compatible HTTP + SSE, dark multi-model dashboard with voice.
+- **Pure C core** — minimal dependencies, easy to embed or ship.
 
 ---
 
@@ -109,7 +119,7 @@ make live-olmoe               # OLMoE-1B-7B (~14 GB HF → ~6 GB int4)
 make live-olmoe LIVE_QUANT=0  # f32 experts (large disk)
 ```
 
-See [docs/WINDOWS.md](docs/WINDOWS.md), [docs/PHASE_D.md](docs/PHASE_D.md), [ROADMAP.md](ROADMAP.md).
+See [docs/WINDOWS.md](docs/WINDOWS.md), [docs/PHASE_D.md](docs/PHASE_D.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [ROADMAP.md](ROADMAP.md).
 
 ---
 

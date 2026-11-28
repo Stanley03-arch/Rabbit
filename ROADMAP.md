@@ -63,7 +63,19 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 - [x] Machine-readable `rabbit bench --json` for CI / dashboards (v0.4.27)
 - [x] Multi-model registry / dashboard model switcher (v0.4.28)
 - [ ] Structured request log (JSONL) with tok/s and cache deltas
-- [ ] Baseline bench table for micro + TinyBrainBot + OLMoE recipes
+- [ ] Baseline bench table for micro + TinyBrainBot + OLMoE recipes (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md))
+
+## Near-term contribution targets
+
+These are deliberately small and high-value:
+
+1. **Request log** — optional JSONL of completed requests (metrics already available in SSE / `/api/metrics`)
+2. **Benchmarks table** — fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with reproducible `rabbit bench --json` numbers
+3. **Name-map coverage** — more HF MoE families / naming variants in `tools/rabbit_name_maps.py`
+4. **Docs / error messages** — clearer convert failures, Windows edge cases
+5. **Tests** — extra parity or stream-converter cases
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and issues labeled `good first issue`.
 
 ## Non-goals
 
