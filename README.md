@@ -13,6 +13,8 @@ Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) �
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![CI](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml/badge.svg)](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml)
 
+**Start here:** [docs/QUICKSTART.md](docs/QUICKSTART.md) · [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [ROADMAP.md](ROADMAP.md)
+
 ---
 
 ## Why Rabbit?
@@ -119,7 +121,7 @@ make live-olmoe               # OLMoE-1B-7B (~14 GB HF → ~6 GB int4)
 make live-olmoe LIVE_QUANT=0  # f32 experts (large disk)
 ```
 
-See [docs/WINDOWS.md](docs/WINDOWS.md), [docs/PHASE_D.md](docs/PHASE_D.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [ROADMAP.md](ROADMAP.md).
+See [docs/QUICKSTART.md](docs/QUICKSTART.md), [docs/WINDOWS.md](docs/WINDOWS.md), [docs/PHASE_D.md](docs/PHASE_D.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -143,6 +145,10 @@ We aim to review and merge small PRs quickly.
 - Large real MoEs still need aggressive quant / expert limits on 4 GB hosts.
 - Voice STT needs a Chromium browser and microphone permission.
 - `make live-moe` needs enough free disk/RAM for the checkpoint; prefer local disk + `RABBIT_NO_MMAP=1` on FUSE.
+
+## Security
+
+See [SECURITY.md](SECURITY.md). The HTTP server and dashboard are intended for trusted local use.
 
 ## License
 
