@@ -1,6 +1,6 @@
 # Contributing to Rabbit
 
-Thank you. Rabbit aims for high volume of small, focused, high-quality PRs.
+Thank you. Rabbit aims for a high volume of small, focused, high-quality PRs.
 
 ## Setup
 
@@ -31,6 +31,7 @@ make check
 - **C:** C11, clear control flow, low-RAM first. Prefer helpers in `src/utils.c`.
 - **Commits:** Small, focused, imperative messages.
 - **PRs:** One logical change. Fill the template. Describe what you tested.
+- Prefer many small PRs over one large one.
 
 ## Labels
 
@@ -44,17 +45,30 @@ make check
 | `enhancement` | New capability |
 | `model-support` | New HF name maps / families |
 | `windows` | Windows / WSL |
+| `observability` | Bench, metrics, request logs |
 
 Comment "I'd like to take this" on issues you want to work on.
 
 ## High-value areas right now
 
-1. Micro documentation PRs
-2. Extra offline stream tests
-3. HF expert-name coverage (`tools/rabbit_name_maps.py`)
-4. Clearer error messages
-5. Bench baselines and structured logs (Phase G)
-6. Windows / WSL polish
+These areas give the most impact with the least risk:
+
+1. **Benchmarks** — Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with real `rabbit bench --json` numbers
+2. **Micro documentation PRs** — clearer error messages, better help text, Windows examples
+3. **Extra offline stream tests** — edge cases for Mixtral / Qwen / DeepSeek converters
+4. **HF expert-name coverage** (`tools/rabbit_name_maps.py`) — more MoE families
+5. **Request-log expansion** — stream endpoints + cache deltas (Phase G)
+6. **Windows / WSL polish** — especially large-model paths with `RABBIT_NO_MMAP=1`
+
+## Good first contributions
+
+- Add a missing note to QUICKSTART or WINDOWS.md
+- Improve an error message in the converter or CLI
+- Add a small test case under `tests/`
+- Document a new environment variable
+- Expand the baseline table in BENCHMARKS.md
+
+We review and merge small, well-scoped PRs quickly.
 
 ## License
 
