@@ -6,7 +6,7 @@ Rabbit is a pure-C engine that keeps dense weights in RAM and streams routed exp
 
 Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) — not a clone of its product or UI.
 
-> **Status:** v0.4.28 — Phase A–G. Incremental ref-v2 decode, mmap-free expert load, multi-model dashboard, SSE metrics, OpenAI `usage`. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
+> **Status:** v0.4.29 — Phase A–G. Incremental ref-v2 decode, mmap-free expert load, multi-model dashboard, SSE metrics, OpenAI `usage`, structured request logging. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
 
 [![Dashboard in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Stanley03-arch/Rabbit/blob/main/notebooks/rabbit_colab_dashboard.ipynb)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -96,6 +96,7 @@ export RABBIT_NO_MMAP=1             # pread experts when mmap/FUSE is flaky
 - OpenAI-compatible HTTP API with SSE + `usage`
 - Dashboard: multi-model registry, SSE tok/s, voice STT/TTS
 - `rabbit bench --json` / `rabbit warm` for CI and cache priming
+- Structured request logging (`--request-log` / `RABBIT_REQUEST_LOG`)
 
 ---
 
@@ -134,7 +135,7 @@ See [docs/QUICKSTART.md](docs/QUICKSTART.md), [docs/WINDOWS.md](docs/WINDOWS.md)
 - Docs, tests, name-map additions, clearer error messages, and Windows polish are excellent entry points
 - Keep PRs focused (one logical change)
 
-We aim to review and merge small PRs quickly.
+We aim to review and merge small PRs quickly. See the [near-term contribution targets](ROADMAP.md#near-term-contribution-targets-high-impact) for the highest-impact work right now.
 
 ---
 
