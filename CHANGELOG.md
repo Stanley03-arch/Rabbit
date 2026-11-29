@@ -8,6 +8,16 @@
 ### Docs & contribution surface
 - Contribution infrastructure, Windows troubleshooting, BENCHMARKS stub, QUICKSTART, SECURITY
 - ROADMAP near-term contribution targets
+- Expanded contribution guidelines and high-value areas
+- Clearer Phase G status and next milestones
+
+## [0.4.29] - 2026-11-30
+
+### Polish & observability
+- Refined README status line and feature matrix for clarity
+- ROADMAP: Phase G items marked complete where applicable; sharper near-term targets
+- BENCHMARKS.md: improved reproduction instructions and table guidance
+- CONTRIBUTING.md: expanded high-value areas and labels for new contributors
 
 ## [0.4.28] - 2026-11-11
 
