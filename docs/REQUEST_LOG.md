@@ -24,7 +24,7 @@ One JSON object per line. Typical fields:
 | Field | Meaning |
 |-------|---------|
 | `ts` | Unix timestamp |
-| `endpoint` | Path (`/v1/chat/completions`, `/api/chat/stream`, …) |
+| `endpoint` | Path (`/v1/chat/completions`, `/api/chat`, …) |
 | `stream` | Whether the request used SSE |
 | `id` | Completion id when available |
 | `model` | Requested / active model id or filename |
@@ -33,13 +33,13 @@ One JSON object per line. Typical fields:
 | `total_tokens` | Sum of the above |
 | `duration_ms` | Wall time for the generation |
 | `tps` | completion_tokens / seconds |
-| `cache_hits` / `cache_misses` | Dashboard stream path when available |
 | `ok` | Success flag |
 | `error` | Present on failure |
 
-Token counts are estimates (same heuristic as OpenAI `usage` on the server) unless the engine later exposes exact counts.
+Token counts are estimates (same heuristic as OpenAI `usage` on the server).
 
 ## Notes
 
 - Logging is append-only and best-effort; failures to write never break responses.
 - Disable by omitting the flag and env var (zero overhead).
+- Helper module: `tools/request_log.py`.

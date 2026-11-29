@@ -18,16 +18,6 @@ OpenAI API + SSE, `rabbit stats`, `rabbit bench`, dashboard engine metrics.
 
 See [docs/PHASE_D.md](docs/PHASE_D.md).
 
-### M1 — micro oracle
-- [x] `rabbit-ref-v2` + NumPy oracle + C `forward_v2.c`
-- [x] `make parity-v2` + CI
-- [x] Chat uses ref-v2 path for matching models
-
-### M2 — HF-shaped conversion
-- [x] Streaming converter multi-shard + quant 0|4 (`tools/convert_hf_stream.py`)
-- [x] Live public MoE end-to-end (TinyBrainBot 360M)
-- [x] Mixtral / Qwen / DeepSeek shared experts name maps
-
 ## Phase E — Scale & polish (complete)
 
 - [x] Incremental ref-v2 decode, mmap-free path, OLMoE recipe
@@ -41,17 +31,16 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 - [x] OpenAI `usage` on chat completions + final stream chunk
 - [x] Machine-readable `rabbit bench --json`
 - [x] Multi-model registry / dashboard model switcher
-- [x] Structured request log helper (`tools/request_log.py`, `docs/REQUEST_LOG.md`, `--request-log` / `RABBIT_REQUEST_LOG` patches under `tools/PATCHES/`)
-- [ ] Wire request log fully into server/dashboard on main (see tools/PATCHES/README.md if restore needed)
+- [x] Structured request log (`tools/request_log.py`, `--request-log` / `RABBIT_REQUEST_LOG` on server + dashboard)
 - [ ] Baseline bench table for micro + TinyBrainBot + OLMoE recipes (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md))
 
 ## Near-term contribution targets
 
-1. Finish wiring request log into server/dashboard
-2. Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
-3. HF name-map coverage
-4. Docs / clearer convert errors
-5. Tests
+1. Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with real `rabbit bench --json` numbers
+2. HF name-map coverage for more MoE families
+3. Docs / clearer convert errors
+4. Extra offline stream tests
+5. Expand request-log to stream endpoints with cache deltas
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
