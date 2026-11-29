@@ -26,23 +26,33 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 
 - [x] SSE metrics, `rabbit bench --json`, `rabbit warm`, Windows notes
 
-## Phase G — Observability & API fidelity (in progress)
+## Phase G — Observability & API fidelity (mostly complete)
 
 - [x] OpenAI `usage` on chat completions + final stream chunk
 - [x] Machine-readable `rabbit bench --json`
 - [x] Multi-model registry / dashboard model switcher
 - [x] Structured request log (`tools/request_log.py`, `--request-log` / `RABBIT_REQUEST_LOG` on server + dashboard)
 - [ ] Baseline bench table for micro + TinyBrainBot + OLMoE recipes (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md))
+- [ ] Expand request-log coverage to stream endpoints with cache deltas
 
-## Near-term contribution targets
+## Near-term contribution targets (high impact)
 
-1. Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with real `rabbit bench --json` numbers
-2. HF name-map coverage for more MoE families
-3. Docs / clearer convert errors
-4. Extra offline stream tests
-5. Expand request-log to stream endpoints with cache deltas
+These are the best places for new contributors right now:
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+1. **Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)** with real `rabbit bench --json` numbers (tiny-test, TinyBrainBot, OLMoE)
+2. **HF name-map coverage** for more MoE families (`tools/rabbit_name_maps.py`)
+3. **Docs polish** — clearer convert errors, better Windows troubleshooting examples
+4. **Extra offline stream tests** (Mixtral / Qwen / DeepSeek edge cases)
+5. **Request-log enhancements** — stream endpoints + cache hit/miss deltas
+6. **Good-first-issue friendly** micro fixes: error messages, help text, CI notes
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for labels and workflow.
+
+## Longer-term ideas (not committed)
+
+- Optional CUDA / Metal expert kernels for higher throughput hosts
+- Better tokenizer coverage and special-token handling
+- Lightweight model registry format for multi-host deployments
 
 ## Non-goals
 
