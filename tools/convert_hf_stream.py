@@ -120,9 +120,18 @@ def _parse_safetensors_header(path: Path) -> Tuple[Dict[str, dict], int]:
     with open(path, "rb") as f:
         header_len = struct.unpack("<Q", f.read(8))[0]
         if header_len > 100 * 1024 * 1024:
-            raise SystemExit(f"Implausible safetensors header size {header_len} in {path}")
+            raise SystemExit(
+                f"Implausible safetensors header size {header_len} in {path}\n"
+                "  File may be truncated or not a valid safetensors checkpoint."
+            )
         header_bytes = f.read(header_len)
-    meta = json.loads(header_bytes.decode("utf-8"))
+    try:
+        meta = json.loads(header_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise SystemExit(
+            f"Failed to parse safetensors header in {path}: {e}\n"
+            "  Ensure the file is a complete, valid safetensors checkpoint."
+        ) from e
     data_offset = 8 + header_len
     tensors = {k: v for k, v in meta.items() if k != "__metadata__"}
     return tensors, data_offset
@@ -138,7 +147,11 @@ class ShardIndex:
 
         st_files = sorted(model_dir.glob("*.safetensors"))
         if not st_files:
-            raise SystemExit(f"No safetensors in {model_dir}")
+            raise SystemExit(
+                f"No *.safetensors files found in {model_dir}\n"
+                "  Expected a HuggingFace-style directory with model.safetensors\n"
+                "  (or sharded model-0000x-of-0000y.safetensors) and config.json."
+            )
 
         for path in st_files:
             sz = path.stat().st_size
@@ -170,7 +183,11 @@ class ShardIndex:
 
         for path in files_needed:
             if not path.is_file():
-                raise SystemExit(f"Shard missing: {path}")
+                raise SystemExit(
+                    f"Shard missing: {path}\n"
+                    "  Check model.safetensors.index.json weight_map vs files on disk.\n"
+                    "  Incomplete downloads are a common cause."
+                )
             tensors, data_offset = _parse_safetensors_header(path)
             for name, info in tensors.items():
                 if weight_map and name not in weight_map:
@@ -182,6 +199,12 @@ class ShardIndex:
                 abs_off = data_offset + start
                 self._index[name] = (path, dtype, shape, abs_off, nbytes)
                 self.name_to_file[name] = path
+
+        if not self._index:
+            raise SystemExit(
+                f"No tensors indexed from {model_dir}\n"
+                "  Safetensors headers may be empty or weight_map filtered everything."
+            )
 
         print(
             f"[index] {len(self._index)} tensors across "
@@ -202,14 +225,18 @@ class ShardIndex:
             raw = f.read(nbytes)
         if len(raw) != nbytes:
             raise SystemExit(
-                f"Short read for {name}: got {len(raw)} expected {nbytes} from {path}"
+                f"Short read for {name}: got {len(raw)} expected {nbytes} from {path}\n"
+                "  File may be truncated. Re-download the shard."
             )
         if dtype_str == "BF16":
             arr = _bf16_to_f32(raw).reshape(shape)
         else:
             np_dtype, _itemsize = _DTYPE_MAP.get(dtype_str, (None, 0))
             if np_dtype is None:
-                raise SystemExit(f"Unsupported dtype {dtype_str} for tensor {name}")
+                raise SystemExit(
+                    f"Unsupported dtype {dtype_str} for tensor {name}\n"
+                    f"  Supported: {', '.join(sorted(_DTYPE_MAP))}"
+                )
             arr = np.frombuffer(raw, dtype=np_dtype).reshape(shape)
             if arr.dtype != np.float32:
                 arr = arr.astype(np.float32)
@@ -220,7 +247,9 @@ class ShardIndex:
         if t is None:
             sample = list(self._index)[:8]
             raise SystemExit(
-                f"Missing required tensor: {name}\n  Available sample: {sample}..."
+                f"Missing required tensor: {name}\n"
+                f"  Available sample: {sample}...\n"
+                "  Hint: check expert/router naming against tools/rabbit_name_maps.py"
             )
         return t
 
@@ -228,9 +257,12 @@ class ShardIndex:
         name, val = first_present(self.get, names)
         if val is None:
             sample = list(self._index)[:8]
+            tried = list(names)[:6]
             raise SystemExit(
-                f"Missing required tensor (tried {list(names)[:4]}…)\n"
-                f"  Available sample: {sample}..."
+                f"Missing required tensor (tried {tried}…)\n"
+                f"  Available sample: {sample}...\n"
+                "  Hint: model may use an unsupported naming scheme; "
+                "see tools/rabbit_name_maps.py or open an issue with a key sample."
             )
         return name, val  # type: ignore[return-value]
 
@@ -256,7 +288,10 @@ def write_padded_expert(f, blob: bytes, expert_size: int, where: str) -> None:
     if len(blob) < expert_size:
         blob = blob + b"\0" * (expert_size - len(blob))
     elif len(blob) > expert_size:
-        raise SystemExit(f"expert blob too large: {len(blob)} > {expert_size} ({where})")
+        raise SystemExit(
+            f"Expert blob too large: {len(blob)} > {expert_size} ({where})\n"
+            "  Intermediate size / quant mismatch? Check moe_intermediate_size in config.json."
+        )
     f.write(blob)
 
 
@@ -281,10 +316,13 @@ def load_expert(
         if g is not None and u is not None and d is not None:
             return fit2d(g, inter, H), fit2d(u, inter, H), fit2d(d, H, inter), idx
 
-    tried = [t[0] for t in triples[:4]]
+    tried = [t[0] for t in triples[:5]]
     raise SystemExit(
         f"Missing expert weights for layer={layer} expert={expert}\n"
-        f"  Tried schemes starting with: {tried}"
+        f"  Tried schemes starting with:\n    - " + "\n    - ".join(tried) + "\n"
+        "  Supported families: Mixtral (w1/w2/w3), Qwen/OLMoE (gate/up/down_proj),\n"
+        "  DeepSeek (routed + shared), moe/sparse_moe variants.\n"
+        "  See tools/rabbit_name_maps.py — PRs for new name maps welcome."
     )
 
 
@@ -300,31 +338,55 @@ def load_shared_expert(
         d = shards.get(d_name)
         if g is not None and u is not None and d is not None:
             return fit2d(g, inter, H), fit2d(u, inter, H), fit2d(d, H, inter)
+    tried = [t[0] for t in resolve_shared_expert_names(layer)[:4]]
     raise SystemExit(
         f"Missing shared_experts weights for layer={layer}\n"
-        f"  Tried: {[t[0] for t in resolve_shared_expert_names(layer)[:3]]}"
+        f"  Tried:\n    - " + "\n    - ".join(tried) + "\n"
+        "  Config has n_shared_experts but tensors not found under expected names."
     )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Stream HF MoE (Mixtral / Qwen / DeepSeek) → .rabbit (low RAM)"
+        description="Stream HF MoE (Mixtral / Qwen / DeepSeek / OLMoE) → .rabbit (low RAM)"
     )
-    ap.add_argument("--model-dir", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--name", default=None)
-    ap.add_argument("--quant", type=int, default=4, choices=[0, 4])
+    ap.add_argument("--model-dir", required=True, help="HF model directory (config.json + *.safetensors)")
+    ap.add_argument("--out", required=True, help="Output .rabbit path")
+    ap.add_argument("--name", default=None, help="Model name stored in header (default: dir name)")
+    ap.add_argument("--quant", type=int, default=4, choices=[0, 4], help="Expert quant: 4=int4 groups, 0=f32")
     args = ap.parse_args()
 
     model_dir = Path(args.model_dir)
+    if not model_dir.is_dir():
+        raise SystemExit(
+            f"Model directory does not exist: {model_dir}\n"
+            "  Pass a HuggingFace-style folder containing config.json and *.safetensors."
+        )
+
     config_path = model_dir / "config.json"
     if not config_path.is_file():
-        raise SystemExit(f"No config.json in {model_dir}")
+        raise SystemExit(
+            f"No config.json in {model_dir}\n"
+            "  Rabbit needs hidden_size, num_hidden_layers, vocab_size, and\n"
+            "  num_local_experts / num_experts / n_routed_experts."
+        )
 
-    config = json.loads(config_path.read_text())
-    H = int(config["hidden_size"])
-    L = int(config["num_hidden_layers"])
-    V = int(config["vocab_size"])
+    try:
+        config = json.loads(config_path.read_text())
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"Invalid JSON in {config_path}: {e}") from e
+
+    def _req_int(key: str) -> int:
+        if key not in config:
+            raise SystemExit(
+                f"config.json missing required key: {key}\n"
+                f"  Present keys (sample): {list(config)[:12]}"
+            )
+        return int(config[key])
+
+    H = _req_int("hidden_size")
+    L = _req_int("num_hidden_layers")
+    V = _req_int("vocab_size")
     E = int(
         config.get("num_local_experts")
         or config.get("num_experts")
@@ -333,7 +395,9 @@ def main() -> None:
     )
     if E <= 0:
         raise SystemExit(
-            "config: num_local_experts / num_experts / n_routed_experts missing"
+            "config.json: missing expert count\n"
+            "  Need one of: num_local_experts, num_experts, n_routed_experts\n"
+            f"  Present keys (sample): {list(config)[:12]}"
         )
     n_shared_cfg = int(config.get("n_shared_experts") or 0)
     top_k = int(config.get("num_experts_per_tok") or config.get("moe_top_k") or 2)
@@ -342,7 +406,7 @@ def main() -> None:
         or config.get("intermediate_size")
         or H * 2
     )
-    n_heads = int(config["num_attention_heads"])
+    n_heads = _req_int("num_attention_heads")
     n_kv = int(config.get("num_key_value_heads") or n_heads)
     head_dim = int(config.get("head_dim") or H // n_heads)
     q_dim = n_heads * head_dim
@@ -359,6 +423,12 @@ def main() -> None:
     elif n_shared_cfg > 0:
         print(
             f"[warn] config n_shared_experts={n_shared_cfg} but no shared_experts tensors found"
+        )
+
+    if scheme is None:
+        print(
+            "[warn] could not auto-detect expert naming scheme on layer 0; "
+            "will probe per expert (slower). If conversion fails, check rabbit_name_maps.py."
         )
 
     expert_size = expert_nbytes(inter, H, quant=quant)
@@ -452,9 +522,12 @@ def main() -> None:
 
             r_name, router = first_present(shards.get, resolve_router_name(layer))
             if router is None:
+                tried = resolve_router_name(layer)[:5]
                 raise SystemExit(
-                    f"Missing router/gate for layer {layer} "
-                    f"(tried Mixtral / Qwen / moe gate names)"
+                    f"Missing router/gate for layer {layer}\n"
+                    f"  Tried:\n    - " + "\n    - ".join(tried) + "\n"
+                    "  Expected Mixtral block_sparse_moe.gate, Qwen mlp.gate, "
+                    "or moe/sparse_moe gate/router."
                 )
             f.write(fit2d(router, E, H).tobytes())
             print(f"  dense {layer + 1}/{L}  router={r_name}", flush=True)
