@@ -16,6 +16,7 @@ static void print_usage(const char *prog) {
         "  %s probe-v2 --model <path> [--prompt text] [--tokens n] [--tokenizer path]\n"
         "  %s stats    --model <path>\n"
         "  %s bench    --model <path> [options]\n"
+        "  %s warm     --model <path> [options]\n"
         "\n"
         "Options:\n"
         "  --model <path>       Path to .rabbit model\n"
@@ -25,17 +26,19 @@ static void print_usage(const char *prog) {
         "  --temp <f>           Sampling temperature (default: 0.85)\n"
         "  --top-p <f>          Nucleus sampling (default: 1.0 = off)\n"
         "  --seed <n>           RNG seed for reproducible chat (default: time / RABBIT_SEED)\n"
-        "  --prompt <text>      Prompt for probe / bench (default: hi)\n"
+        "  --prompt <text>      Prompt for probe / bench / warm (default: hi)\n"
         "  --runs <n>           Number of timed runs for bench (default: 5)\n"
+        "  --json               Machine-readable JSON output (bench)\n"
         "  -h, --help           Show this help\n"
         "\n"
         "Examples:\n"
         "  make && make test-model\n"
         "  ./rabbit chat --model models/tiny-test.rabbit --tokens 32 --top-p 0.9 --seed 42\n"
         "  ./rabbit stats --model models/tiny-test.rabbit\n"
-        "  ./rabbit bench --model models/ref-v2.rabbit --tokens 16 --runs 10\n"
+        "  ./rabbit warm  --model models/ref-v2.rabbit --tokens 16\n"
+        "  ./rabbit bench --model models/ref-v2.rabbit --tokens 16 --runs 10 --json\n"
         "  ./rabbit probe-v2 --model models/mixtral-micro.rabbit --prompt hi --tokens 8\n",
-        rabbit_version(), prog, prog, prog, prog, prog, prog);
+        rabbit_version(), prog, prog, prog, prog, prog, prog, prog);
 }
 
 static void try_load_tokenizer(const char *tok_path, const char *vocab_path) {
@@ -59,6 +62,13 @@ static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static void cache_snapshot(const RabbitModel *m,
+                           uint64_t *hits, uint64_t *misses, uint64_t *inserts,
+                           uint64_t *evictions, uint64_t *bytes_copied) {
+    rabbit_cache_stats_ex(m ? m->cache : NULL, hits, misses, inserts,
+                          evictions, bytes_copied, NULL, NULL);
 }
 
 static int cmd_probe(int argc, char **argv) {
@@ -174,12 +184,91 @@ static int cmd_probe_v2(int argc, char **argv) {
     return 0;
 }
 
+/* One-shot expert-cache warm-up from a prompt trace. */
+static int cmd_warm(int argc, char **argv) {
+    const char *model_path = NULL;
+    const char *prompt = "hi";
+    const char *tok_path = NULL;
+    int n_new = 16;
+
+    for (int i = 2; i < argc; i++) {
+        if ((strcmp(argv[i], "--model") == 0) && i + 1 < argc)
+            model_path = argv[++i];
+        else if ((strcmp(argv[i], "--prompt") == 0) && i + 1 < argc)
+            prompt = argv[++i];
+        else if ((strcmp(argv[i], "--tokenizer") == 0) && i + 1 < argc)
+            tok_path = argv[++i];
+        else if ((strcmp(argv[i], "--tokens") == 0) && i + 1 < argc) {
+            n_new = atoi(argv[++i]);
+            if (n_new < 1) n_new = 1;
+            if (n_new > 256) n_new = 256;
+        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_usage(argv[0]);
+            return 0;
+        } else {
+            fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            return 1;
+        }
+    }
+    if (!model_path) {
+        fprintf(stderr, "error: --model required\n");
+        return 1;
+    }
+
+    try_load_tokenizer(tok_path, NULL);
+
+    RabbitModel *m = rabbit_load(model_path);
+    if (!m) return 1;
+
+    uint64_t h0, m0, i0, e0, b0;
+    cache_snapshot(m, &h0, &m0, &i0, &e0, &b0);
+
+    int max_ids = 512 + n_new;
+    int *ids = (int *)rabbit_xmalloc(sizeof(int) * (size_t)max_ids);
+
+    double t0 = now_ms();
+    int n = rabbit_ref_v2_greedy(m, prompt, n_new, ids, max_ids);
+    double dt = now_ms() - t0;
+
+    if (n < 0) {
+        /* Fallback: single ref_forward pass still touches experts */
+        float *h = (float *)rabbit_xcalloc((size_t)m->hidden_dim, sizeof(float));
+        t0 = now_ms();
+        if (rabbit_ref_forward(m, prompt, h) != 0) {
+            fprintf(stderr, "error: warm failed (neither ref-v2 nor ref_forward)\n");
+            free(h);
+            free(ids);
+            rabbit_free(m);
+            return 1;
+        }
+        dt = now_ms() - t0;
+        free(h);
+        n = 0;
+    }
+
+    uint64_t h1, m1, i1, e1, b1;
+    cache_snapshot(m, &h1, &m1, &i1, &e1, &b1);
+
+    printf("WARM prompt=%s tokens=%d ms=%.3f "
+           "cache_delta hits=%llu misses=%llu inserts=%llu evicts=%llu\n",
+           prompt, n, dt,
+           (unsigned long long)(h1 - h0),
+           (unsigned long long)(m1 - m0),
+           (unsigned long long)(i1 - i0),
+           (unsigned long long)(e1 - e0));
+
+    free(ids);
+    rabbit_free(m);
+    return 0;
+}
+
 static int cmd_bench(int argc, char **argv) {
     const char *model_path = NULL;
     const char *prompt = "hi";
     const char *tok_path = NULL;
     int n_new = 32;
     int runs = 5;
+    int as_json = 0;
 
     for (int i = 2; i < argc; i++) {
         if ((strcmp(argv[i], "--model") == 0) && i + 1 < argc)
@@ -196,6 +285,8 @@ static int cmd_bench(int argc, char **argv) {
             runs = atoi(argv[++i]);
             if (runs < 1) runs = 1;
             if (runs > 100) runs = 100;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            as_json = 1;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             print_usage(argv[0]);
             return 0;
@@ -217,12 +308,13 @@ static int cmd_bench(int argc, char **argv) {
     int max_ids = 512 + n_new;
     int *ids = (int *)rabbit_xmalloc(sizeof(int) * (size_t)max_ids);
 
+    /* Probe whether ref-v2 works */
     int n = rabbit_ref_v2_greedy(m, prompt, n_new, ids, max_ids);
     int use_v2 = (n >= 0);
 
     if (!use_v2) {
         float *h = (float *)rabbit_xcalloc((size_t)m->hidden_dim, sizeof(float));
-        double total_ms = 0.0;
+        double total_ms = 0.0, min_ms = 1e300, max_ms = 0.0;
         for (int r = 0; r < runs; r++) {
             double t0 = now_ms();
             if (rabbit_ref_forward(m, prompt, h) != 0) {
@@ -232,17 +324,30 @@ static int cmd_bench(int argc, char **argv) {
                 rabbit_free(m);
                 return 1;
             }
-            total_ms += now_ms() - t0;
+            double dt = now_ms() - t0;
+            total_ms += dt;
+            if (dt < min_ms) min_ms = dt;
+            if (dt > max_ms) max_ms = dt;
         }
         double avg = total_ms / (double)runs;
-        printf("BENCH mode=probe runs=%d avg_ms=%.3f\n", runs, avg);
+        if (as_json) {
+            printf("{\"mode\":\"probe\",\"runs\":%d,\"avg_ms\":%.3f,\"min_ms\":%.3f,"
+                   "\"max_ms\":%.3f,\"tokens_per_sec\":0.0,\"tokens\":0,\"cache\":null}\n",
+                   runs, avg, min_ms, max_ms);
+        } else {
+            printf("BENCH mode=probe runs=%d avg_ms=%.3f min_ms=%.3f max_ms=%.3f\n",
+                   runs, avg, min_ms, max_ms);
+        }
         free(h);
         free(ids);
         rabbit_free(m);
         return 0;
     }
 
-    double total_ms = 0.0;
+    uint64_t h0, m0, i0, e0, b0;
+    cache_snapshot(m, &h0, &m0, &i0, &e0, &b0);
+
+    double total_ms = 0.0, min_ms = 1e300, max_ms = 0.0;
     int total_tokens = 0;
 
     for (int r = 0; r < runs; r++) {
@@ -257,13 +362,40 @@ static int cmd_bench(int argc, char **argv) {
         }
         total_ms += dt;
         total_tokens += n;
+        if (dt < min_ms) min_ms = dt;
+        if (dt > max_ms) max_ms = dt;
     }
+
+    uint64_t h1, m1, i1, e1, b1;
+    cache_snapshot(m, &h1, &m1, &i1, &e1, &b1);
 
     double avg_ms = total_ms / (double)runs;
     double toks_per_sec = (total_ms > 0.0) ? ((double)total_tokens * 1000.0 / total_ms) : 0.0;
+    int tokens_per_run = total_tokens / runs;
 
-    printf("BENCH mode=ref-v2 runs=%d tokens=%d avg_ms=%.3f tokens/sec=%.2f\n",
-           runs, total_tokens / runs, avg_ms, toks_per_sec);
+    if (as_json) {
+        printf("{\"mode\":\"ref-v2\",\"runs\":%d,\"tokens\":%d,"
+               "\"avg_ms\":%.3f,\"min_ms\":%.3f,\"max_ms\":%.3f,"
+               "\"tokens_per_sec\":%.2f,"
+               "\"cache\":{\"hit_delta\":%llu,\"miss_delta\":%llu,"
+               "\"insert_delta\":%llu,\"evict_delta\":%llu,\"bytes_copied_delta\":%llu}}\n",
+               runs, tokens_per_run,
+               avg_ms, min_ms, max_ms,
+               toks_per_sec,
+               (unsigned long long)(h1 - h0),
+               (unsigned long long)(m1 - m0),
+               (unsigned long long)(i1 - i0),
+               (unsigned long long)(e1 - e0),
+               (unsigned long long)(b1 - b0));
+    } else {
+        printf("BENCH mode=ref-v2 runs=%d tokens=%d avg_ms=%.3f min_ms=%.3f max_ms=%.3f "
+               "tokens/sec=%.2f cache_delta hits=%llu misses=%llu inserts=%llu evicts=%llu\n",
+               runs, tokens_per_run, avg_ms, min_ms, max_ms, toks_per_sec,
+               (unsigned long long)(h1 - h0),
+               (unsigned long long)(m1 - m0),
+               (unsigned long long)(i1 - i0),
+               (unsigned long long)(e1 - e0));
+    }
 
     free(ids);
     rabbit_free(m);
@@ -388,6 +520,9 @@ int main(int argc, char **argv) {
 
     if (strcmp(argv[1], "bench") == 0)
         return cmd_bench(argc, argv);
+
+    if (strcmp(argv[1], "warm") == 0)
+        return cmd_warm(argc, argv);
 
     if (strcmp(argv[1], "stats") == 0)
         return cmd_stats(argc, argv);
