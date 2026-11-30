@@ -40,7 +40,7 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 These are the best places for new contributors right now:
 
 1. **Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)** with real `rabbit bench --json` numbers (tiny-test, TinyBrainBot, OLMoE)
-2. **HF name-map coverage** for more MoE families (`tools/rabbit_name_maps.py`)
+2. **HF name-map coverage** — broadened (transformer.*, Phi-MoE w1/w2/w3, more shared/router variants); more families still welcome
 3. **Docs polish** — clearer convert errors, better Windows troubleshooting examples
 4. **Extra offline stream tests** (Mixtral / Qwen / DeepSeek edge cases)
 5. **Request-log enhancements** — stream endpoints + cache hit/miss deltas
