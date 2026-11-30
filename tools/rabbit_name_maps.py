@@ -6,7 +6,7 @@ Families covered (weight suffixes):
     model.layers.{L}.block_sparse_moe.gate.weight
     model.layers.{L}.block_sparse_moe.experts.{E}.w1|w2|w3.weight
 
-  Qwen2-MoE / Qwen3-MoE:
+  Qwen2-MoE / Qwen3-MoE / OLMoE:
     model.layers.{L}.mlp.gate.weight
     model.layers.{L}.mlp.experts.{E}.gate_proj|up_proj|down_proj.weight
 
@@ -16,8 +16,14 @@ Families covered (weight suffixes):
     model.layers.{L}.mlp.shared_experts.gate_proj|up_proj|down_proj.weight
     (config: n_routed_experts, n_shared_experts)
 
+  Phi-MoE / alternates:
+    model.layers.{L}.block_sparse_moe / mlp / moe variants
+    layers.{L}.* (no model. prefix)
+    transformer.layers.{L}.*
+
   Alternate markers also scanned by classify_tensors / collect_experts_per_layer:
     .experts.  block_sparse_moe.experts  mlp.experts  moe.experts
+    sparse_moe.experts  feed_forward.experts  block_sparse_moe
 """
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ EXPERT_MARKERS: Tuple[str, ...] = (
     "moe.experts",
     "sparse_moe.experts",
     "feed_forward.experts",
+    "block_sparse_moe",
 )
 
 # Router / gate (per-layer) candidate path templates: {layer}
@@ -41,8 +48,12 @@ ROUTER_TEMPLATES: Tuple[str, ...] = (
     "model.layers.{layer}.moe.gate.weight",
     "model.layers.{layer}.moe.router.weight",
     "model.layers.{layer}.sparse_moe.gate.weight",
+    "model.layers.{layer}.block_sparse_moe.router.weight",
     "layers.{layer}.block_sparse_moe.gate.weight",
     "layers.{layer}.mlp.gate.weight",
+    "layers.{layer}.mlp.router.weight",
+    "transformer.layers.{layer}.mlp.gate.weight",
+    "transformer.layers.{layer}.block_sparse_moe.gate.weight",
 )
 
 # Expert MLP triple: (gate/w1, up/w3, down/w2) path templates
@@ -59,7 +70,7 @@ EXPERT_TRIPLE_TEMPLATES: Tuple[Tuple[str, str, str], ...] = (
         "layers.{layer}.block_sparse_moe.experts.{expert}.w3.weight",
         "layers.{layer}.block_sparse_moe.experts.{expert}.w2.weight",
     ),
-    # Qwen / DeepSeek-style under mlp.experts
+    # Qwen / DeepSeek / OLMoE-style under mlp.experts
     (
         "model.layers.{layer}.mlp.experts.{expert}.gate_proj.weight",
         "model.layers.{layer}.mlp.experts.{expert}.up_proj.weight",
@@ -86,6 +97,23 @@ EXPERT_TRIPLE_TEMPLATES: Tuple[Tuple[str, str, str], ...] = (
         "model.layers.{layer}.sparse_moe.experts.{expert}.w1.weight",
         "model.layers.{layer}.sparse_moe.experts.{expert}.w3.weight",
         "model.layers.{layer}.sparse_moe.experts.{expert}.w2.weight",
+    ),
+    # transformer.layers prefix (some ports)
+    (
+        "transformer.layers.{layer}.mlp.experts.{expert}.gate_proj.weight",
+        "transformer.layers.{layer}.mlp.experts.{expert}.up_proj.weight",
+        "transformer.layers.{layer}.mlp.experts.{expert}.down_proj.weight",
+    ),
+    (
+        "transformer.layers.{layer}.block_sparse_moe.experts.{expert}.w1.weight",
+        "transformer.layers.{layer}.block_sparse_moe.experts.{expert}.w3.weight",
+        "transformer.layers.{layer}.block_sparse_moe.experts.{expert}.w2.weight",
+    ),
+    # Phi-MoE style (sometimes uses w1/w2/w3 under mlp.experts)
+    (
+        "model.layers.{layer}.mlp.experts.{expert}.w1.weight",
+        "model.layers.{layer}.mlp.experts.{expert}.w3.weight",
+        "model.layers.{layer}.mlp.experts.{expert}.w2.weight",
     ),
 )
 
@@ -114,6 +142,16 @@ SHARED_EXPERT_TEMPLATES: Tuple[Tuple[str, str, str], ...] = (
         "model.layers.{layer}.moe.shared_experts.up_proj.weight",
         "model.layers.{layer}.moe.shared_experts.down_proj.weight",
     ),
+    (
+        "model.layers.{layer}.mlp.shared_experts.w1.weight",
+        "model.layers.{layer}.mlp.shared_experts.w3.weight",
+        "model.layers.{layer}.mlp.shared_experts.w2.weight",
+    ),
+    (
+        "transformer.layers.{layer}.mlp.shared_experts.gate_proj.weight",
+        "transformer.layers.{layer}.mlp.shared_experts.up_proj.weight",
+        "transformer.layers.{layer}.mlp.shared_experts.down_proj.weight",
+    ),
 )
 
 # Attention / norm path variants used when probing layer tensors
@@ -121,31 +159,43 @@ ATTN_Q_TEMPLATES = (
     "model.layers.{layer}.self_attn.q_proj.weight",
     "layers.{layer}.self_attn.q_proj.weight",
     "model.layers.{layer}.attention.wq.weight",
+    "transformer.layers.{layer}.self_attn.q_proj.weight",
+    "model.layers.{layer}.attn.q_proj.weight",
 )
 ATTN_K_TEMPLATES = (
     "model.layers.{layer}.self_attn.k_proj.weight",
     "layers.{layer}.self_attn.k_proj.weight",
     "model.layers.{layer}.attention.wk.weight",
+    "transformer.layers.{layer}.self_attn.k_proj.weight",
+    "model.layers.{layer}.attn.k_proj.weight",
 )
 ATTN_V_TEMPLATES = (
     "model.layers.{layer}.self_attn.v_proj.weight",
     "layers.{layer}.self_attn.v_proj.weight",
     "model.layers.{layer}.attention.wv.weight",
+    "transformer.layers.{layer}.self_attn.v_proj.weight",
+    "model.layers.{layer}.attn.v_proj.weight",
 )
 ATTN_O_TEMPLATES = (
     "model.layers.{layer}.self_attn.o_proj.weight",
     "layers.{layer}.self_attn.o_proj.weight",
     "model.layers.{layer}.attention.wo.weight",
+    "transformer.layers.{layer}.self_attn.o_proj.weight",
+    "model.layers.{layer}.attn.o_proj.weight",
 )
 INPUT_NORM_TEMPLATES = (
     "model.layers.{layer}.input_layernorm.weight",
     "layers.{layer}.input_layernorm.weight",
     "model.layers.{layer}.attention_norm.weight",
+    "transformer.layers.{layer}.input_layernorm.weight",
+    "model.layers.{layer}.pre_attention_layernorm.weight",
 )
 POST_NORM_TEMPLATES = (
     "model.layers.{layer}.post_attention_layernorm.weight",
     "layers.{layer}.post_attention_layernorm.weight",
     "model.layers.{layer}.ffn_norm.weight",
+    "transformer.layers.{layer}.post_attention_layernorm.weight",
+    "model.layers.{layer}.pre_mlp_layernorm.weight",
 )
 
 EMBED_TEMPLATES = (
@@ -153,16 +203,19 @@ EMBED_TEMPLATES = (
     "embed_tokens.weight",
     "model.wte.weight",
     "transformer.wte.weight",
+    "model.model.embed_tokens.weight",
 )
 LM_HEAD_TEMPLATES = (
     "lm_head.weight",
     "model.lm_head.weight",
+    "transformer.lm_head.weight",
 )
 FINAL_NORM_TEMPLATES = (
     "model.norm.weight",
     "model.model.norm.weight",
     "transformer.norm.weight",
     "norm.weight",
+    "model.final_layernorm.weight",
 )
 
 
@@ -205,6 +258,9 @@ def detect_expert_scheme(has_tensor: Callable[[str], bool], layer: int = 0, expe
         "moe.experts-proj",
         "moe.experts-w",
         "sparse_moe",
+        "transformer-mlp.experts",
+        "transformer-block_sparse_moe",
+        "phi-mlp.experts-w",
     )
     for (g, u, d), label in zip(resolve_expert_triple_names(layer, expert), labels):
         if has_tensor(g) and has_tensor(u) and has_tensor(d):
