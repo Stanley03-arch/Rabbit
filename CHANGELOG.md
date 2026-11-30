@@ -13,6 +13,11 @@
   - Broader attention / norm / embed templates
 - Matching unit tests in `tests/test_name_maps.py`
 
+### Converter UX
+- Clearer, actionable error messages in `tools/convert_hf_stream.py`
+  (missing dir/config/experts, truncated shards, unsupported dtype, name-map hints)
+- Negative-path tests: `tests/test_convert_errors.py` (wired into `make check`)
+
 ### Docs & contribution surface
 - Contribution infrastructure, Windows troubleshooting, BENCHMARKS stub, QUICKSTART, SECURITY
 - ROADMAP near-term contribution targets
