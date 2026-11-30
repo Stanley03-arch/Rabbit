@@ -24,6 +24,13 @@
 - Expanded contribution guidelines and high-value areas
 - Clearer Phase G status and next milestones
 
+## [0.4.30] - 2026-12-01
+
+### CLI completeness
+- **`rabbit warm`**: one-shot expert-cache warm-up from a prompt trace (prints cache deltas)
+- **`rabbit bench --json`**: machine-readable output with avg/min/max latency, tokens/sec, and cache hit/miss/insert/evict deltas
+- Help text updated; version bumped to 0.4.30
+
 ## [0.4.29] - 2026-11-30
 
 ### Polish & observability
