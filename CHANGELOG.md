@@ -5,6 +5,14 @@
   - Enable with `--request-log PATH` or `RABBIT_REQUEST_LOG`
   - Patches to wire into server/dashboard live under `tools/PATCHES/`
 
+### Model support
+- Expanded HF name maps (`tools/rabbit_name_maps.py`):
+  - `transformer.layers.*` prefixes
+  - Phi-MoE style `mlp.experts.*.w1/w2/w3`
+  - Additional shared-expert and router variants
+  - Broader attention / norm / embed templates
+- Matching unit tests in `tests/test_name_maps.py`
+
 ### Docs & contribution surface
 - Contribution infrastructure, Windows troubleshooting, BENCHMARKS stub, QUICKSTART, SECURITY
 - ROADMAP near-term contribution targets
