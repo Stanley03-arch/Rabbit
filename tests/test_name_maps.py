@@ -37,6 +37,24 @@ def test_qwen_scheme() -> None:
     assert detect_expert_scheme(lambda n: n in names) == "qwen-mlp.experts"
 
 
+def test_transformer_prefix_scheme() -> None:
+    names = {
+        "transformer.layers.0.mlp.experts.0.gate_proj.weight",
+        "transformer.layers.0.mlp.experts.0.up_proj.weight",
+        "transformer.layers.0.mlp.experts.0.down_proj.weight",
+    }
+    assert detect_expert_scheme(lambda n: n in names) == "transformer-mlp.experts"
+
+
+def test_phi_style_w_scheme() -> None:
+    names = {
+        "model.layers.0.mlp.experts.0.w1.weight",
+        "model.layers.0.mlp.experts.0.w2.weight",
+        "model.layers.0.mlp.experts.0.w3.weight",
+    }
+    assert detect_expert_scheme(lambda n: n in names) == "phi-mlp.experts-w"
+
+
 def test_shared_experts() -> None:
     names = {
         "model.layers.0.mlp.shared_experts.gate_proj.weight",
@@ -47,16 +65,28 @@ def test_shared_experts() -> None:
     assert detect_shared_experts(lambda n: False) is False
 
 
+def test_shared_experts_w_style() -> None:
+    names = {
+        "model.layers.0.mlp.shared_experts.w1.weight",
+        "model.layers.0.mlp.shared_experts.w2.weight",
+        "model.layers.0.mlp.shared_experts.w3.weight",
+    }
+    assert detect_shared_experts(lambda n: n in names) is True
+
+
 def test_resolve_nonempty() -> None:
-    assert len(resolve_expert_triple_names(0, 0)) >= 5
-    assert len(resolve_router_name(1)) >= 4
-    assert len(resolve_shared_expert_names(2)) >= 3
+    assert len(resolve_expert_triple_names(0, 0)) >= 8
+    assert len(resolve_router_name(1)) >= 6
+    assert len(resolve_shared_expert_names(2)) >= 4
 
 
 def main() -> int:
     test_mixtral_scheme()
     test_qwen_scheme()
+    test_transformer_prefix_scheme()
+    test_phi_style_w_scheme()
     test_shared_experts()
+    test_shared_experts_w_style()
     test_resolve_nonempty()
     print("test_name_maps: ok")
     return 0
