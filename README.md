@@ -6,7 +6,7 @@ Rabbit is a pure-C engine that keeps dense weights in RAM and streams routed exp
 
 Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) — not a clone of its product or UI.
 
-> **Status:** v0.4.30 — Phase A–G. Incremental ref-v2 decode, mmap-free expert load, multi-model dashboard, SSE metrics, OpenAI `usage`, structured request logging, **`rabbit warm`** + **`bench --json`**. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
+> **Status:** v0.4.31 — Phase A–G. Fused int4 GEMV, cache-aware expert prefetch, `warm` + `bench --json`, multi-model dashboard, OpenAI `usage`. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
 
 [![Dashboard in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Stanley03-arch/Rabbit/blob/main/notebooks/rabbit_colab_dashboard.ipynb)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -91,6 +91,8 @@ export RABBIT_NO_MMAP=1             # pread experts when mmap/FUSE is flaky
 - Multi-head attention with per-head RoPE → dense residual → MoE
 - Incremental ref-v2 decode (`RabbitRefV2Ctx` prefill/step, sliding KV)
 - Group-scaled int4 (group=32) + GQA metadata in header
+- **Fused int4-grouped GEMV** (dequant + dot, no row buffer)
+- Expert **prefetch** of top-k + shared into cache before SwiGLU
 - DeepSeek-style **shared experts** (header + forward)
 - HF → `.rabbit` low-RAM **streaming** converter (Mixtral / Qwen / OLMoE / DeepSeek)
 - OpenAI-compatible HTTP API with SSE + `usage`
