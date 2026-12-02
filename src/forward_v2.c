@@ -10,6 +10,8 @@
  * Dense layout: embed | lm_head | final_norm | per-layer...
  * Experts: routed top-k + optional DeepSeek shared experts (always-on).
  * expert_quant 0=f32; 4=group-int4; 8=int8.
+ *
+ * Experts are loaded via rabbit_fetch_expert_layer (cache + mmap/pread).
  */
 
 #define V2_EPS 1e-5f
@@ -72,7 +74,15 @@ static void gemv_f32(const float *W, const float *x, float *y, int out_dim, int 
     for (int o = 0; o < out_dim; o++) {
         float sum = 0.0f;
         const float *row = W + (size_t)o * in_dim;
-        for (int i = 0; i < in_dim; i++)
+        int i = 0;
+        /* Light unroll for denser FMA throughput on scalar cores */
+        for (; i + 3 < in_dim; i += 4) {
+            sum += row[i] * x[i]
+                 + row[i + 1] * x[i + 1]
+                 + row[i + 2] * x[i + 2]
+                 + row[i + 3] * x[i + 3];
+        }
+        for (; i < in_dim; i++)
             sum += row[i] * x[i];
         y[o] = sum;
     }
@@ -277,9 +287,15 @@ static void select_top_k(const float *scores, int n, int k, int *ids, float *wei
             weights[i] /= sum;
 }
 
-static void expert_swiglu(const RabbitModel *m, int layer, int local_expert_id,
+/* Load expert bytes via cache + mmap/pread (promote into LRU). */
+static const uint8_t *fetch_expert_bytes(RabbitModel *m, int layer, int local_expert_id) {
+    const void *p = rabbit_fetch_expert_layer(m, layer, local_expert_id, 1 /* promote */);
+    return (const uint8_t *)p;
+}
+
+static void expert_swiglu(RabbitModel *m, int layer, int local_expert_id,
                           const float *xn, float *delta, int H, int inter, float weight) {
-    const uint8_t *bytes = (const uint8_t *)rabbit_expert_ptr_layer(m, layer, local_expert_id);
+    const uint8_t *bytes = fetch_expert_bytes(m, layer, local_expert_id);
     if (!bytes) return;
 
     int quant = (int)m->hdr.expert_quant;
@@ -359,7 +375,7 @@ static void expert_swiglu(const RabbitModel *m, int layer, int local_expert_id,
     free(gate); free(up); free(mid); free(down_out);
 }
 
-static void moe_step(const RabbitModel *m, const RefV2Weights *w, int layer, float *h) {
+static void moe_step(RabbitModel *m, const RefV2Weights *w, int layer, float *h) {
     int H = w->hidden;
     int E = w->n_experts;
     int k = w->top_k;
@@ -380,6 +396,20 @@ static void moe_step(const RabbitModel *m, const RefV2Weights *w, int layer, flo
     int ids[8];
     float weights[8];
     select_top_k(scores, E, k, ids, weights);
+
+    /* Prefetch top-k (+ shared) into expert cache before heavy SwiGLU work */
+    for (int i = 0; i < k; i++) {
+        if (ids[i] >= 0)
+            (void)rabbit_fetch_expert_layer(m, layer, ids[i], 1);
+    }
+    {
+        uint32_t n_shared = 0;
+        memcpy(&n_shared, m->hdr.reserved + 12, 4);
+        if (n_shared > 0 && n_shared <= 64) {
+            for (uint32_t s = 0; s < n_shared; s++)
+                (void)rabbit_fetch_expert_layer(m, layer, E + (int)s, 1);
+        }
+    }
 
     for (int i = 0; i < k; i++) {
         if (ids[i] < 0) continue;
