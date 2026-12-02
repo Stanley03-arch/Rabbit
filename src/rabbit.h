@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <sys/types.h>
 
-#define RABBIT_VERSION "0.4.31"
+#define RABBIT_VERSION "0.4.32"
 #define RABBIT_MAGIC   "RABBIT01"
 #define RABBIT_MAX_CACHE_SLOTS 64
 #define RABBIT_INT4_GROUP 32
@@ -126,7 +126,6 @@ void         rabbit_cache_free(ExpertCache *c);
 void         rabbit_cache_set_expert_size(ExpertCache *c, size_t size);
 void        *rabbit_cache_get(ExpertCache *c, int expert_id);
 void        *rabbit_cache_put(ExpertCache *c, int expert_id, const void *src);
-/* Pin an already-cached or about-to-be-cached expert so LRU will not evict it. */
 int          rabbit_cache_pin(ExpertCache *c, int expert_id, const void *src_or_null);
 void         rabbit_cache_stats(const ExpertCache *c, uint64_t *hits, uint64_t *misses, uint64_t *inserts);
 void         rabbit_cache_stats_ex(const ExpertCache *c, uint64_t *hits, uint64_t *misses,
@@ -139,7 +138,6 @@ void         rabbit_munmap_file(void *base, size_t size, int fd);
 const void  *rabbit_expert_ptr(const RabbitModel *m, int global_expert_id);
 const void  *rabbit_expert_ptr_layer(const RabbitModel *m, int layer, int local_expert_id);
 int          rabbit_expert_global_id(const RabbitModel *m, int layer, int local_expert_id);
-/* Read one expert record via pread into dst (size = m->expert_size). Returns 0 on success. */
 int          rabbit_expert_pread(const RabbitModel *m, int global_expert_id, void *dst);
 
 /* MoE / layers */
@@ -171,7 +169,6 @@ void rabbit_dequant_int8(const int8_t *src, float *dst, int n, float scale);
 void rabbit_dequant_int4(const uint8_t *src, float *dst, int n, float scale);
 int  rabbit_pack_int4(const float *src, int n, uint8_t *dst, float *out_scale);
 
-/* Group-scaled int4 (expert_quant == 4) */
 int  rabbit_pack_int4_grouped(const float *src, int n, int group_size,
                               uint8_t *dst, int dst_cap);
 int  rabbit_dequant_int4_grouped(const uint8_t *src, float *dst, int n);
@@ -186,6 +183,6 @@ void rabbit_detokenize_seq(const int *ids, int n, char *out, int out_size);
 int  rabbit_tokenizer_vocab(void);
 void rabbit_tokenizer_set_byte_mode(void);
 int  rabbit_tokenizer_load_vocab(const char *path);
-int  rabbit_tokenizer_load_bpe(const char *path);  /* RBTTOK01 .tok file */
+int  rabbit_tokenizer_load_bpe(const char *path);
 
 #endif /* RABBIT_H */
