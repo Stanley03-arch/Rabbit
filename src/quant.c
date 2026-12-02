@@ -146,8 +146,7 @@ int rabbit_dequant_int4_grouped(const uint8_t *src, float *dst, int n) {
  * W stored as group-scaled int4 (row-major, each row is `in_dim` elements).
  * Layout is one big grouped blob for the whole matrix (n = out_dim * in_dim).
  *
- * Optimized: dequant one row at a time into a small buffer instead of the
- * entire matrix — much lower peak RAM on constrained hosts.
+ * Fused path: dequant + dot in one pass — no per-row allocation, better cache use.
  */
 void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
                               int out_dim, int in_dim) {
@@ -160,31 +159,40 @@ void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
         return;
     }
 
+    int gs = (int)group_size;
     int n = out_dim * in_dim;
-    int n_groups = (n + (int)group_size - 1) / (int)group_size;
+    int n_groups = (n + gs - 1) / gs;
     const float *scales = (const float *)(W + 4);
     const uint8_t *packed = W + 4 + n_groups * 4;
 
-    /* Row buffer avoids full-matrix allocation */
-    float *row = (float *)rabbit_xmalloc(sizeof(float) * (size_t)in_dim);
-
     for (int o = 0; o < out_dim; o++) {
         int base = o * in_dim;
-        for (int i = 0; i < in_dim; i++) {
+        float sum = 0.0f;
+        int i = 0;
+
+        /* Process pairs of elements (one packed byte) when aligned */
+        for (; i + 1 < in_dim; i += 2) {
+            int flat0 = base + i;
+            int flat1 = flat0 + 1;
+            int byte_i = flat0 / 2;
+            uint8_t b = packed[byte_i];
+
+            int q0 = (int)(b & 0x0F) - 8;
+            int q1 = (int)((b >> 4) & 0x0F) - 8;
+            float s0 = scales[flat0 / gs];
+            float s1 = scales[flat1 / gs];
+            sum += (float)q0 * s0 * x[i];
+            sum += (float)q1 * s1 * x[i + 1];
+        }
+        if (i < in_dim) {
             int flat = base + i;
             int byte_i = flat / 2;
             int nibble = (flat & 1) ? ((packed[byte_i] >> 4) & 0x0F) : (packed[byte_i] & 0x0F);
             int q = nibble - 8;
-            int g = flat / (int)group_size;
-            row[i] = (float)q * scales[g];
+            sum += (float)q * scales[flat / gs] * x[i];
         }
-        float sum = 0.0f;
-        for (int i = 0; i < in_dim; i++)
-            sum += row[i] * x[i];
         y[o] = sum;
     }
-
-    free(row);
 }
 
 int rabbit_int4_grouped_nbytes(int n, int group_size) {
