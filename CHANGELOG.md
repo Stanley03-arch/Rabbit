@@ -24,6 +24,15 @@
 - Expanded contribution guidelines and high-value areas
 - Clearer Phase G status and next milestones
 
+## [0.4.31] - 2026-12-02
+
+### Engine performance
+- **Fused int4-grouped GEMV** (`rabbit_gemv_int4_grouped`): dequant + dot in one pass, no per-row allocation
+- **Cache-aware expert fetch** in ref-v2 MoE path (`rabbit_fetch_expert_layer` + promote)
+- **Prefetch top-k + shared experts** into LRU before SwiGLU compute
+- Light unroll on dense `gemv_f32` inner loop
+- Version bumped to 0.4.31
+
 ## [0.4.30] - 2026-12-01
 
 ### CLI completeness
