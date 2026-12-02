@@ -11,14 +11,14 @@
  * Experts: routed top-k + optional DeepSeek shared experts (always-on).
  * expert_quant 0=f32; 4=group-int4; 8=int8.
  *
- * Experts are loaded via rabbit_fetch_expert_layer (cache + mmap/pread).
+ * Experts via rabbit_fetch_expert_layer (cache + mmap/pread).
+ * Incremental decode: RabbitRefV2Ctx reuses per-layer KV across tokens.
  */
 
 #define V2_EPS 1e-5f
 #define V2_MAX_CTX 256
 #define V2_MAX_HEADS 32
 
-/* Optional: RABBIT_REF_V2_CTX=N (16..256) shrinks per-layer KV to save RAM. */
 static int rabbit_v2_max_ctx(void) {
     const char *env = getenv("RABBIT_REF_V2_CTX");
     if (!env || !env[0]) return V2_MAX_CTX;
@@ -60,6 +60,15 @@ typedef struct {
     int max_len;
 } RefV2KV;
 
+struct RabbitRefV2Ctx {
+    RabbitModel *m;
+    RefV2Weights w;
+    RefV2KV kv[32];
+    float *h;
+    int pos;       /* next absolute position for RoPE */
+    int ready;
+};
+
 static void rmsnorm(const float *x, const float *w, float *out, int n) {
     float var = 0.0f;
     for (int i = 0; i < n; i++)
@@ -75,7 +84,6 @@ static void gemv_f32(const float *W, const float *x, float *y, int out_dim, int 
         float sum = 0.0f;
         const float *row = W + (size_t)o * in_dim;
         int i = 0;
-        /* Light unroll for denser FMA throughput on scalar cores */
         for (; i + 3 < in_dim; i += 4) {
             sum += row[i] * x[i]
                  + row[i + 1] * x[i + 1]
@@ -178,6 +186,28 @@ static int parse_weights(const RabbitModel *m, RefV2Weights *w) {
     return 0;
 }
 
+/* Sliding-window KV: append, or shift left when full. */
+static void kv_append(RefV2KV *kv, const float *k, const float *v, int kv_dim) {
+    if (kv->len < kv->max_len) {
+        memcpy(kv->k + (size_t)kv->len * kv_dim, k, sizeof(float) * (size_t)kv_dim);
+        memcpy(kv->v + (size_t)kv->len * kv_dim, v, sizeof(float) * (size_t)kv_dim);
+        kv->len++;
+        return;
+    }
+    if (kv->max_len <= 1) {
+        memcpy(kv->k, k, sizeof(float) * (size_t)kv_dim);
+        memcpy(kv->v, v, sizeof(float) * (size_t)kv_dim);
+        kv->len = 1;
+        return;
+    }
+    memmove(kv->k, kv->k + kv_dim,
+            sizeof(float) * (size_t)(kv->max_len - 1) * (size_t)kv_dim);
+    memmove(kv->v, kv->v + kv_dim,
+            sizeof(float) * (size_t)(kv->max_len - 1) * (size_t)kv_dim);
+    memcpy(kv->k + (size_t)(kv->max_len - 1) * kv_dim, k, sizeof(float) * (size_t)kv_dim);
+    memcpy(kv->v + (size_t)(kv->max_len - 1) * kv_dim, v, sizeof(float) * (size_t)kv_dim);
+}
+
 static void attention_step(const RefV2Weights *w, int layer, float *h, RefV2KV *kv, int pos) {
     int H = w->hidden;
     int nh = w->n_heads;
@@ -209,11 +239,7 @@ static void attention_step(const RefV2Weights *w, int layer, float *h, RefV2KV *
     for (int head = 0; head < nkv; head++)
         apply_rope_head(k + head * hd, hd, pos);
 
-    if (kv->len < kv->max_len) {
-        memcpy(kv->k + (size_t)kv->len * kv_dim, k, sizeof(float) * (size_t)kv_dim);
-        memcpy(kv->v + (size_t)kv->len * kv_dim, v, sizeof(float) * (size_t)kv_dim);
-        kv->len++;
-    }
+    kv_append(kv, k, v, kv_dim);
 
     float scale = 1.0f / sqrtf((float)hd);
     float scores[V2_MAX_CTX];
@@ -287,9 +313,8 @@ static void select_top_k(const float *scores, int n, int k, int *ids, float *wei
             weights[i] /= sum;
 }
 
-/* Load expert bytes via cache + mmap/pread (promote into LRU). */
 static const uint8_t *fetch_expert_bytes(RabbitModel *m, int layer, int local_expert_id) {
-    const void *p = rabbit_fetch_expert_layer(m, layer, local_expert_id, 1 /* promote */);
+    const void *p = rabbit_fetch_expert_layer(m, layer, local_expert_id, 1);
     return (const uint8_t *)p;
 }
 
@@ -397,7 +422,6 @@ static void moe_step(RabbitModel *m, const RefV2Weights *w, int layer, float *h)
     float weights[8];
     select_top_k(scores, E, k, ids, weights);
 
-    /* Prefetch top-k (+ shared) into expert cache before heavy SwiGLU work */
     for (int i = 0; i < k; i++) {
         if (ids[i] >= 0)
             (void)rabbit_fetch_expert_layer(m, layer, ids[i], 1);
@@ -450,75 +474,145 @@ static int argmax_f(const float *x, int n) {
     return best;
 }
 
+/* One token through all layers; updates ctx KV and hidden. */
+static void decode_one_token(RabbitRefV2Ctx *ctx, int tid) {
+    int H = ctx->w.hidden;
+    int V = ctx->w.vocab;
+    if (tid < 0) tid = 0;
+    if (V > 0) tid %= V;
+
+    memcpy(ctx->h, ctx->w.embed + (size_t)tid * H, sizeof(float) * (size_t)H);
+
+    for (int L = 0; L < ctx->w.n_layers; L++) {
+        attention_step(&ctx->w, L, ctx->h, &ctx->kv[L], ctx->pos);
+        moe_step(ctx->m, &ctx->w, L, ctx->h);
+    }
+    ctx->pos++;
+}
+
+static void finalize_logits(RabbitRefV2Ctx *ctx, float *out_logits) {
+    int H = ctx->w.hidden;
+    float *hn = (float *)malloc(sizeof(float) * (size_t)H);
+    if (hn) {
+        rmsnorm(ctx->h, ctx->w.final_norm, hn, H);
+        if (out_logits)
+            logits_from_hidden(&ctx->w, hn, out_logits);
+        free(hn);
+    } else if (out_logits) {
+        logits_from_hidden(&ctx->w, ctx->h, out_logits);
+    }
+}
+
+/* ---------- Incremental context API ---------- */
+
+RabbitRefV2Ctx *rabbit_ref_v2_ctx_create(RabbitModel *m) {
+    if (!m) return NULL;
+
+    RabbitRefV2Ctx *ctx = (RabbitRefV2Ctx *)calloc(1, sizeof(RabbitRefV2Ctx));
+    if (!ctx) return NULL;
+
+    ctx->m = m;
+    if (parse_weights(m, &ctx->w) != 0) {
+        free(ctx);
+        return NULL;
+    }
+
+    int max_ctx = rabbit_v2_max_ctx();
+    for (int L = 0; L < ctx->w.n_layers; L++) {
+        ctx->kv[L].max_len = max_ctx;
+        ctx->kv[L].k = (float *)calloc((size_t)max_ctx * ctx->w.kv_dim, sizeof(float));
+        ctx->kv[L].v = (float *)calloc((size_t)max_ctx * ctx->w.kv_dim, sizeof(float));
+        if (!ctx->kv[L].k || !ctx->kv[L].v) {
+            rabbit_ref_v2_ctx_free(ctx);
+            return NULL;
+        }
+    }
+
+    ctx->h = (float *)calloc((size_t)ctx->w.hidden, sizeof(float));
+    if (!ctx->h) {
+        rabbit_ref_v2_ctx_free(ctx);
+        return NULL;
+    }
+
+    ctx->pos = 0;
+    ctx->ready = 1;
+    return ctx;
+}
+
+void rabbit_ref_v2_ctx_free(RabbitRefV2Ctx *ctx) {
+    if (!ctx) return;
+    for (int L = 0; L < 32; L++) {
+        free(ctx->kv[L].k);
+        free(ctx->kv[L].v);
+    }
+    free(ctx->h);
+    free(ctx);
+}
+
+void rabbit_ref_v2_ctx_reset(RabbitRefV2Ctx *ctx) {
+    if (!ctx) return;
+    for (int L = 0; L < ctx->w.n_layers; L++)
+        ctx->kv[L].len = 0;
+    ctx->pos = 0;
+    if (ctx->h)
+        memset(ctx->h, 0, sizeof(float) * (size_t)ctx->w.hidden);
+}
+
+int rabbit_ref_v2_ctx_prefill(RabbitRefV2Ctx *ctx, const int *token_ids,
+                              int n_tokens, float *out_logits) {
+    if (!ctx || !ctx->ready || !token_ids || n_tokens <= 0) return -1;
+
+    rabbit_ref_v2_ctx_reset(ctx);
+
+    /* If prompt longer than KV window, only keep the last max_ctx tokens. */
+    int max_ctx = ctx->kv[0].max_len > 0 ? ctx->kv[0].max_len : rabbit_v2_max_ctx();
+    int start = 0;
+    if (n_tokens > max_ctx) {
+        start = n_tokens - max_ctx;
+        n_tokens = max_ctx;
+    }
+
+    for (int i = 0; i < n_tokens; i++)
+        decode_one_token(ctx, token_ids[start + i]);
+
+    finalize_logits(ctx, out_logits);
+    return 0;
+}
+
+int rabbit_ref_v2_ctx_step(RabbitRefV2Ctx *ctx, int token_id, float *out_logits) {
+    if (!ctx || !ctx->ready) return -1;
+    decode_one_token(ctx, token_id);
+    finalize_logits(ctx, out_logits);
+    return 0;
+}
+
 int rabbit_ref_v2_forward(RabbitModel *m, const int *token_ids, int n_tokens,
                           float *out_hidden, float *out_logits) {
     if (!m || !token_ids || n_tokens <= 0 || !out_hidden) return -1;
 
-    RefV2Weights w;
-    memset(&w, 0, sizeof(w));
-    if (parse_weights(m, &w) != 0) {
+    RabbitRefV2Ctx *ctx = rabbit_ref_v2_ctx_create(m);
+    if (!ctx) {
         fprintf(stderr, "error: dense layout is not rabbit-ref-v2\n");
         return -1;
     }
 
-    int H = w.hidden;
-    RefV2KV kv[32];
-    memset(kv, 0, sizeof(kv));
-    int max_ctx = rabbit_v2_max_ctx();
-    for (int L = 0; L < w.n_layers; L++) {
-        kv[L].max_len = max_ctx;
-        kv[L].k = (float *)calloc((size_t)max_ctx * w.kv_dim, sizeof(float));
-        kv[L].v = (float *)calloc((size_t)max_ctx * w.kv_dim, sizeof(float));
-        if (!kv[L].k || !kv[L].v) {
-            for (int j = 0; j <= L; j++) {
-                free(kv[j].k); free(kv[j].v);
-            }
-            return -1;
-        }
-    }
-
-    float *h = (float *)calloc((size_t)H, sizeof(float));
-    if (!h) {
-        for (int L = 0; L < w.n_layers; L++) {
-            free(kv[L].k); free(kv[L].v);
-        }
+    if (rabbit_ref_v2_ctx_prefill(ctx, token_ids, n_tokens, out_logits) != 0) {
+        rabbit_ref_v2_ctx_free(ctx);
         return -1;
     }
 
-    int tok_off = 0;
-    if (n_tokens > max_ctx) {
-        tok_off = n_tokens - max_ctx;
-        n_tokens = max_ctx;
-    }
-    for (int pos = 0; pos < n_tokens; pos++) {
-        int tid = token_ids[tok_off + pos] % w.vocab;
-        if (tid < 0) tid = 0;
-        memcpy(h, w.embed + (size_t)tid * H, sizeof(float) * (size_t)H);
-
-        for (int L = 0; L < w.n_layers; L++) {
-            attention_step(&w, L, h, &kv[L], pos);
-            moe_step(m, &w, L, h);
-        }
-    }
-
+    memcpy(out_hidden, ctx->h, sizeof(float) * (size_t)ctx->w.hidden);
+    /* Prefer RMS-normalized hidden for out_hidden consistency with prior path */
     {
-        float *hn = (float *)malloc(sizeof(float) * (size_t)H);
+        float *hn = (float *)malloc(sizeof(float) * (size_t)ctx->w.hidden);
         if (hn) {
-            rmsnorm(h, w.final_norm, hn, H);
-            memcpy(h, hn, sizeof(float) * (size_t)H);
+            rmsnorm(ctx->h, ctx->w.final_norm, hn, ctx->w.hidden);
+            memcpy(out_hidden, hn, sizeof(float) * (size_t)ctx->w.hidden);
             free(hn);
         }
     }
 
-    memcpy(out_hidden, h, sizeof(float) * (size_t)H);
-    if (out_logits)
-        logits_from_hidden(&w, h, out_logits);
-
-    free(h);
-    for (int L = 0; L < w.n_layers; L++) {
-        free(kv[L].k);
-        free(kv[L].v);
-    }
+    rabbit_ref_v2_ctx_free(ctx);
     return 0;
 }
 
@@ -526,8 +620,8 @@ int rabbit_ref_v2_greedy(RabbitModel *m, const char *prompt, int n_new,
                          int *out_ids, int max_ids) {
     if (!m || !prompt || !out_ids || max_ids < 1) return -1;
 
-    RefV2Weights w;
-    if (parse_weights(m, &w) != 0) return -1;
+    RabbitRefV2Ctx *ctx = rabbit_ref_v2_ctx_create(m);
+    if (!ctx) return -1;
 
     int n = rabbit_tokenize(prompt, out_ids, max_ids - n_new - 1);
     if (n <= 0) {
@@ -536,25 +630,33 @@ int rabbit_ref_v2_greedy(RabbitModel *m, const char *prompt, int n_new,
     }
     for (int i = 0; i < n; i++) {
         if (out_ids[i] < 0) out_ids[i] = 0;
-        out_ids[i] %= w.vocab;
+        out_ids[i] %= ctx->w.vocab;
     }
 
-    float *hidden = (float *)malloc(sizeof(float) * (size_t)w.hidden);
-    float *logits = (float *)malloc(sizeof(float) * (size_t)w.vocab);
-    if (!hidden || !logits) {
-        free(hidden); free(logits);
+    float *logits = (float *)malloc(sizeof(float) * (size_t)ctx->w.vocab);
+    if (!logits) {
+        rabbit_ref_v2_ctx_free(ctx);
+        return -1;
+    }
+
+    /* Prefill prompt once, then step new tokens — O(n) not O(n²) */
+    if (rabbit_ref_v2_ctx_prefill(ctx, out_ids, n, logits) != 0) {
+        free(logits);
+        rabbit_ref_v2_ctx_free(ctx);
         return -1;
     }
 
     for (int t = 0; t < n_new && n < max_ids; t++) {
-        if (rabbit_ref_v2_forward(m, out_ids, n, hidden, logits) != 0) {
-            free(hidden); free(logits);
+        int next = argmax_f(logits, ctx->w.vocab);
+        out_ids[n++] = next;
+        if (rabbit_ref_v2_ctx_step(ctx, next, logits) != 0) {
+            free(logits);
+            rabbit_ref_v2_ctx_free(ctx);
             return -1;
         }
-        out_ids[n++] = argmax_f(logits, w.vocab);
     }
 
-    free(hidden);
     free(logits);
+    rabbit_ref_v2_ctx_free(ctx);
     return n;
 }
