@@ -25,6 +25,7 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 ## Phase F — Production hardening (complete)
 
 - [x] SSE metrics, `rabbit bench --json`, `rabbit warm`, Windows notes
+- [x] CLI `warm` + `bench --json` implemented in C (v0.4.30)
 
 ## Phase G — Observability & API fidelity (mostly complete)
 
@@ -41,7 +42,7 @@ These are the best places for new contributors right now:
 
 1. **Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)** with real `rabbit bench --json` numbers (tiny-test, TinyBrainBot, OLMoE)
 2. **HF name-map coverage** — broadened (transformer.*, Phi-MoE w1/w2/w3, more shared/router variants); more families still welcome
-3. **Docs polish** — clearer convert errors, better Windows troubleshooting examples
+3. **Docs polish** — Windows troubleshooting examples, clearer convert errors (converter messages improved in v0.4.x)
 4. **Extra offline stream tests** (Mixtral / Qwen / DeepSeek edge cases)
 5. **Request-log enhancements** — stream endpoints + cache hit/miss deltas
 6. **Good-first-issue friendly** micro fixes: error messages, help text, CI notes
