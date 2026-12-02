@@ -1,43 +1,37 @@
 ## [Unreleased]
 
 ### Features
-- **JSONL request log** helper (`tools/request_log.py`) + docs (`docs/REQUEST_LOG.md`)
-  - Enable with `--request-log PATH` or `RABBIT_REQUEST_LOG`
-  - Patches to wire into server/dashboard live under `tools/PATCHES/`
+- JSONL request log helper + patches under `tools/PATCHES/`
+- Expanded HF name maps + converter error tests
 
-### Model support
-- Expanded HF name maps (`tools/rabbit_name_maps.py`)
-- Matching unit tests in `tests/test_name_maps.py`
+## [0.4.33] - 2026-12-02
 
-### Converter UX
-- Clearer, actionable error messages in `tools/convert_hf_stream.py`
-- Negative-path tests: `tests/test_convert_errors.py`
+### Chat uses incremental decode
+- **`generate_v2` / `rabbit chat`** now uses `RabbitRefV2Ctx` (prefill + step)
+- Interactive chat is O(n) per reply, not O(n²)
+- Status line shows `ref-v2 (incremental)`
 
 ## [0.4.32] - 2026-12-02
 
 ### Incremental decode (major)
-- **Implemented `RabbitRefV2Ctx`** (was declared in the header, never linked)
-  - `rabbit_ref_v2_ctx_create` / `free` / `reset` / `prefill` / `step`
-- **`rabbit_ref_v2_greedy` now O(n)**: prefill once, then step — no full re-forward per token
-- Sliding-window KV when context is full (shift instead of drop)
-- Version 0.4.32
+- Implemented `RabbitRefV2Ctx` API
+- `rabbit_ref_v2_greedy` is O(n)
+- Sliding-window KV when context is full
 
 ## [0.4.31] - 2026-12-02
 
 ### Engine performance
-- Fused int4-grouped GEMV (no row buffer)
-- Cache-aware expert fetch + prefetch top-k/shared before SwiGLU
-- Light unroll on dense `gemv_f32`
+- Fused int4-grouped GEMV
+- Cache-aware expert fetch + prefetch
 
 ## [0.4.30] - 2026-12-01
 
 ### CLI completeness
-- `rabbit warm` + `rabbit bench --json` with cache deltas
+- `rabbit warm` + `rabbit bench --json`
 
 ## [0.4.29] - 2026-11-30
 
 ### Polish & observability
-- README / ROADMAP / BENCHMARKS / CONTRIBUTING refinements
 
 ## [0.4.28] - 2026-11-11
 

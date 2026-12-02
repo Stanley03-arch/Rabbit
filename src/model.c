@@ -455,7 +455,6 @@ static void generate_v2(RabbitModel *m, const char *prompt, int max_new_tokens,
     int vocab = m->vocab_size > 0 ? m->vocab_size : 256;
     int max_ids = 512 + max_new_tokens + 16;
     int *tokens = (int *)rabbit_xmalloc(sizeof(int) * (size_t)max_ids);
-    float *hidden = (float *)rabbit_xmalloc(sizeof(float) * (size_t)m->hidden_dim);
     float *logits = (float *)rabbit_xmalloc(sizeof(float) * (size_t)vocab);
 
     int n = rabbit_tokenize(prompt, tokens, max_ids - max_new_tokens - 1);
@@ -468,12 +467,22 @@ static void generate_v2(RabbitModel *m, const char *prompt, int max_new_tokens,
     if (n == 0)
         tokens[n++] = 1;
 
+    RabbitRefV2Ctx *ctx = rabbit_ref_v2_ctx_create(m);
+    if (!ctx) {
+        fprintf(stderr, "error: could not create ref-v2 decode context\n");
+        free(tokens); free(logits);
+        return;
+    }
+
+    if (rabbit_ref_v2_ctx_prefill(ctx, tokens, n, logits) != 0) {
+        fprintf(stderr, "error: ref-v2 prefill failed\n");
+        rabbit_ref_v2_ctx_free(ctx);
+        free(tokens); free(logits);
+        return;
+    }
+
     char piece[256];
     for (int t = 0; t < max_new_tokens && n < max_ids; t++) {
-        if (rabbit_ref_v2_forward(m, tokens, n, hidden, logits) != 0) {
-            fprintf(stderr, "error: ref-v2 forward failed\n");
-            break;
-        }
         int next;
         if (temperature <= 0.0f) {
             next = 0;
@@ -488,9 +497,15 @@ static void generate_v2(RabbitModel *m, const char *prompt, int max_new_tokens,
         rabbit_detokenize(next, piece, sizeof(piece));
         fputs(piece, stdout);
         fflush(stdout);
+
+        if (rabbit_ref_v2_ctx_step(ctx, next, logits) != 0) {
+            fprintf(stderr, "error: ref-v2 step failed\n");
+            break;
+        }
     }
     printf("\n\n");
-    free(tokens); free(hidden); free(logits);
+    rabbit_ref_v2_ctx_free(ctx);
+    free(tokens); free(logits);
 }
 
 static void generate(RabbitModel *m, const char *prompt, int max_new_tokens,
@@ -571,7 +586,7 @@ rabbit_status rabbit_chat_ex2(RabbitModel *model, int max_tokens, float temperat
     printf("----------------------------------------\n");
     rabbit_print_info(model);
     if (is_ref_v2_model(model))
-        printf("  forward             ref-v2 (faithful)\n");
+        printf("  forward             ref-v2 (incremental)\n");
     else
         printf("  forward             legacy\n");
     printf("----------------------------------------\n");
