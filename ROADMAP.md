@@ -40,12 +40,12 @@ See [docs/PHASE_D.md](docs/PHASE_D.md).
 
 These are the best places for new contributors right now:
 
-1. **Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)** with real `rabbit bench --json` numbers (tiny-test, TinyBrainBot, OLMoE)
-2. **HF name-map coverage** — broadened (transformer.*, Phi-MoE w1/w2/w3, more shared/router variants); more families still welcome
-3. **Docs polish** — Windows troubleshooting examples, clearer convert errors (converter messages improved in v0.4.x)
+1. **Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md)** with real `rabbit bench --json` numbers (tiny-test, TinyBrainBot, OLMoE) — highest impact
+2. **Windows troubleshooting** — concrete recipes and failure symptoms in [docs/WINDOWS.md](docs/WINDOWS.md)
+3. **HF name-map coverage** — more families and shared/router variants
 4. **Extra offline stream tests** (Mixtral / Qwen / DeepSeek edge cases)
 5. **Request-log enhancements** — stream endpoints + cache hit/miss deltas
-6. **Good-first-issue friendly** micro fixes: error messages, help text, CI notes
+6. **Good-first-issue friendly** micro fixes: error messages, help text, CI notes, docs clarity
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for labels and workflow.
 
