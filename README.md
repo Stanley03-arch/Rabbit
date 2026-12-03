@@ -6,7 +6,7 @@ Rabbit is a pure-C engine that keeps dense weights in RAM and streams routed exp
 
 Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) — not a clone of its product or UI.
 
-> **Status:** v0.4.31 — Phase A–G. Fused int4 GEMV, cache-aware expert prefetch, `warm` + `bench --json`, multi-model dashboard, OpenAI `usage`. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
+> **Status:** v0.4.33 — Phase A–G. Incremental ref-v2 decode in greedy + chat, fused int4 GEMV, cache-aware expert prefetch, `warm` + `bench --json`, multi-model dashboard. **Windows/WSL:** `RABBIT_NO_MMAP=1` (see `docs/WINDOWS.md`).
 
 [![Dashboard in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Stanley03-arch/Rabbit/blob/main/notebooks/rabbit_colab_dashboard.ipynb)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -81,6 +81,8 @@ export RABBIT_MEM_BUDGET_MB=1024    # default 1536
 export RABBIT_CACHE_SLOTS=32        # expert cache slots (max 64)
 export RABBIT_REF_V2_CTX=64         # ref-v2 KV window (16–256; lower = less RAM)
 export RABBIT_NO_MMAP=1             # pread experts when mmap/FUSE is flaky
+export RABBIT_FORCE_REF_V2=1        # force faithful ref-v2 forward path
+export RABBIT_FORCE_LEGACY=1        # force legacy toy forward (debug)
 ```
 
 ---
