@@ -40,11 +40,18 @@ make live-moe          # TinyBrainBot 360M → int4
 make live-olmoe        # OLMoE-1B-7B (larger)
 ```
 
-On Windows / WSL with large models:
+### Windows / WSL (large models)
+
+Large checkpoints on network or FUSE drives often need the pread path:
 
 ```bash
 export RABBIT_NO_MMAP=1
 export RABBIT_CACHE_SLOTS=64
+./rabbit warm --model models/your-model.rabbit --tokens 16
+./rabbit chat --model models/your-model.rabbit
 ```
 
-See [WINDOWS.md](WINDOWS.md) and [BENCHMARKS.md](BENCHMARKS.md).
+Prefer copying the `.rabbit` file to a local disk first.  
+Full recipes and failure symptoms: **[WINDOWS.md](WINDOWS.md)**.
+
+See also [BENCHMARKS.md](BENCHMARKS.md) for how to record numbers.
