@@ -53,12 +53,12 @@ Comment "I'd like to take this" on issues you want to work on.
 
 These areas give the most impact with the least risk:
 
-1. **Benchmarks** — Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with real `rabbit bench --json` numbers
-2. **Micro documentation PRs** — clearer error messages, better help text, Windows examples
-3. **Extra offline stream tests** — edge cases for Mixtral / Qwen / DeepSeek converters
-4. **HF expert-name coverage** (`tools/rabbit_name_maps.py`) — more MoE families
-5. **Request-log expansion** — stream endpoints + cache deltas (Phase G)
-6. **Windows / WSL polish** — especially large-model paths with `RABBIT_NO_MMAP=1`
+1. **Benchmarks** — Fill [docs/BENCHMARKS.md](docs/BENCHMARKS.md) with real `rabbit bench --json` numbers (highest impact)
+2. **Windows / WSL polish** — large-model recipes with `RABBIT_NO_MMAP=1`, clearer failure symptoms
+3. **Micro documentation PRs** — clearer error messages, better help text, QUICKSTART notes
+4. **Extra offline stream tests** — edge cases for Mixtral / Qwen / DeepSeek converters
+5. **HF expert-name coverage** (`tools/rabbit_name_maps.py`) — more MoE families
+6. **Request-log expansion** — stream endpoints + cache deltas (Phase G)
 
 ## Good first contributions
 
@@ -67,6 +67,7 @@ These areas give the most impact with the least risk:
 - Add a small test case under `tests/`
 - Document a new environment variable
 - Expand the baseline table in BENCHMARKS.md
+- Small typo / clarity fixes in docs
 
 We review and merge small, well-scoped PRs quickly.
 
