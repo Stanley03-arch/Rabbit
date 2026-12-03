@@ -13,7 +13,7 @@ Inspired by the *idea* behind [Colibrì](https://github.com/JustVugg/colibri) �
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![CI](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml/badge.svg)](https://github.com/Stanley03-arch/Rabbit/actions/workflows/ci.yml)
 
-**Start here:** [docs/QUICKSTART.md](docs/QUICKSTART.md) · [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [ROADMAP.md](ROADMAP.md)
+**Start here:** [docs/QUICKSTART.md](docs/QUICKSTART.md) · [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md) · [ROADMAP.md](ROADMAP.md)
 
 ---
 
@@ -135,7 +135,7 @@ See [docs/QUICKSTART.md](docs/QUICKSTART.md), [docs/WINDOWS.md](docs/WINDOWS.md)
 **PRs are very welcome.** We deliberately want high volume of small, high-quality contributions.
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md)
-- Look for issues labeled `good first issue` or `help wanted`
+- Look for issues labeled `good first issue` or `help wanted` — starter map: [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md)
 - Docs, tests, name-map additions, clearer error messages, and Windows polish are excellent entry points
 - Keep PRs focused (one logical change)
 
