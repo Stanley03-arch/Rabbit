@@ -33,13 +33,21 @@ Environment that affects numbers:
 
 **This table is intentionally incomplete.** Filling real numbers is one of the highest-value contributions right now.
 
-### How to contribute a row
+### How to contribute a row (step-by-step)
 
-1. Run the commands above on your machine.
-2. Note hardware (CPU, RAM) and any env vars you set.
-3. Open a PR that adds a row (or updates an existing one) with the measured numbers and the date.
+1. Build: `make && make test-model`
+2. (Optional but recommended) Warm: `./rabbit warm --model models/tiny-test.rabbit --tokens 16`
+3. Bench: `./rabbit bench --model models/tiny-test.rabbit --tokens 32 --runs 5 --json`
+4. Note your hardware (CPU model, RAM) and any env vars (`RABBIT_NO_MMAP`, `RABBIT_CACHE_SLOTS`, etc.)
+5. Open a PR that adds one new row (or fills an empty one) with the measured numbers + date
 
-Paste real `rabbit bench --json` output or summarized rows. Keep hardware and env vars noted so comparisons stay fair.
+Example row format:
+
+```
+| tiny-test | Ryzen 5 / 16 GB | 32 | 5 | 12.4 | 80.6 | 98% after warm | 2026-12-03 |
+```
+
+Paste the raw `rabbit bench --json` output in the PR description if you want. Keep hardware and env vars noted so comparisons stay fair.
 
 ## CI smoke
 

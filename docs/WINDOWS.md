@@ -27,6 +27,42 @@ $env:RABBIT_CACHE_SLOTS = "64"
   expert cache on miss (see v0.4.24).
 - Shared-expert pinning still works.
 
+## Practical recipes for large MoE (WSL2)
+
+### OLMoE-1B-7B style (int4, ~6 GB)
+
+```bat
+REM Copy model to local disk first (important)
+copy \\network\share\olmoe-int4.rabbit C:\Models\
+
+set RABBIT_NO_MMAP=1
+set RABBIT_CACHE_SLOTS=64
+set RABBIT_REF_V2_CTX=64
+set RABBIT_MEM_BUDGET_MB=2048
+
+rabbit.exe warm  --model C:\Models\olmoe-int4.rabbit --tokens 16
+rabbit.exe chat  --model C:\Models\olmoe-int4.rabbit --temp 0.7
+rabbit.exe bench --model C:\Models\olmoe-int4.rabbit --tokens 32 --runs 3 --json
+```
+
+### Tiny / constrained 4 GB laptop
+
+```bat
+set RABBIT_NO_MMAP=1
+set RABBIT_CACHE_SLOTS=24
+set RABBIT_REF_V2_CTX=32
+set RABBIT_MEM_BUDGET_MB=1024
+
+rabbit.exe warm --model models\tiny-test.rabbit --tokens 8
+rabbit.exe chat --model models\tiny-test.rabbit
+```
+
+### PowerShell one-liner (WSL-friendly)
+
+```powershell
+$env:RABBIT_NO_MMAP="1"; $env:RABBIT_CACHE_SLOTS="64"; .\rabbit.exe warm --model models\olmoe.rabbit --tokens 16; .\rabbit.exe chat --model models\olmoe.rabbit
+```
+
 ## WSL / network drives
 
 1. Prefer copying the `.rabbit` file to a local NTFS or ext4 path (`/tmp`,
@@ -40,12 +76,13 @@ rabbit.exe warm --model models\olmoe-v2.rabbit --tokens 16
 rabbit.exe chat --model models\olmoe-v2.rabbit
 ```
 
-## Common failure modes
+## What "flaky mmap" looks like
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
+| Symptom | What is happening | Fix |
+|---------|-------------------|-----|
+| Hang on first token, then SIGBUS / crash | mmap of large file on FUSE/network failed mid-page | `RABBIT_NO_MMAP=1` + copy to local disk |
+| Extremely slow first 5–10 tokens, then normal | Cold expert cache + slow network reads | Run `rabbit warm` once |
 | Instant crash or `mmap` error on load | Large model on network/FUSE drive | `RABBIT_NO_MMAP=1` + copy to local disk |
-| Slow first tokens, then normal | Cold expert cache | Run `rabbit warm` once |
 | High RAM use / OOM on 4 GB machine | Too many cache slots + large KV | Lower `RABBIT_CACHE_SLOTS` and `RABBIT_REF_V2_CTX` |
 | `rabbit.bat` fails to find binary | Not built yet | Run `make` under WSL or rebuild |
 
