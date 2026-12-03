@@ -24,4 +24,12 @@ We aim to acknowledge reports within a few days and to ship fixes promptly for c
 
 ## Scope notes
 
-Rabbit is primarily a local inference engine. The optional HTTP server and dashboard are intended for trusted local or private networks. Do not expose them to the public internet without additional authentication and hardening.
+Rabbit is primarily a local inference engine.
+
+The optional HTTP server (`tools/rabbit_server.py`) and dashboard (`tools/rabbit_dashboard.py`):
+
+- Bind for **trusted local / private-network** use by default
+- **Do not** implement authentication or TLS out of the box
+- Must **not** be exposed to the public internet without auth, rate limits, and TLS in front
+
+Treat any model path, tokenizer path, and prompt content as potentially sensitive on shared machines.
