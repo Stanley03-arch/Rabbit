@@ -23,6 +23,13 @@ make test-model
 ./rabbit warm  --model models/tiny-test.rabbit --tokens 16
 ```
 
+To try cache warm-up with the synthetic v2 reference model, install NumPy for `python3`, then run:
+
+```bash
+make ref-v2
+./rabbit warm --model models/ref-v2.rabbit --tokens 16
+```
+
 ## 4. Dashboard (optional)
 
 ```bash
