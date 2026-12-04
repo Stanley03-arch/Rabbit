@@ -23,6 +23,12 @@ make test-model
 ./rabbit warm  --model models/tiny-test.rabbit --tokens 16
 ```
 
+To try cache warm-up with the synthetic v2 reference model, generate it with `make ref-v2`, then run:
+
+```bash
+./rabbit warm --model models/ref-v2.rabbit --tokens 16
+```
+
 ## 4. Dashboard (optional)
 
 ```bash
