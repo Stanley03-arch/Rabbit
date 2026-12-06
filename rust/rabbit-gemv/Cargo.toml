@@ -1,0 +1,11 @@
+[package]
+name = "rabbit-gemv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Optional parallel int4/f32 GEMV kernels for Rabbit experiments"
+
+[dependencies]
+rayon = "1.10"
+
+[dev-dependencies]

@@ -1,0 +1,8 @@
+[package]
+name = "rabbit-header"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Parse Rabbit (.rabbit) file headers without loading the full model"
+
+[dependencies]
