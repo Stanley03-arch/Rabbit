@@ -5,4 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "Parse Rabbit (.rabbit) file headers without loading the full model"
 
+[[bin]]
+name = "rabbit-header"
+path = "src/main.rs"
+
 [dependencies]

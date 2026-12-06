@@ -17,7 +17,7 @@ TEST_BIN = tests/test_quant
 # Optional quant for live-moe (0=f32 parity, 4=group-int4 disk-friendly)
 LIVE_QUANT ?= 4
 
-.PHONY: all clean debug test-model demo-model ref-model ref-v2 micro-hf mixtral-micro stream-mixtral stream-qwen stream-deepseek smoke bench-smoke warm-smoke test test-name-maps test-convert-errors parity parity-v2 m2 exact-f32 live-moe live-olmoe check version
+.PHONY: all clean debug test-model demo-model ref-model ref-v2 micro-hf mixtral-micro stream-mixtral stream-qwen stream-deepseek smoke bench-smoke warm-smoke test test-name-maps test-convert-errors parity parity-v2 m2 exact-f32 live-moe live-olmoe check version rust-test
 
 all: $(TARGET)
 
@@ -45,7 +45,11 @@ test-name-maps:
 test-convert-errors:
 	python3 tests/test_convert_errors.py
 
-test-model: $(TEST_TOOL)
+# Optional: requires rustup/cargo. Not part of `make check`.
+rust-test:
+	@command -v cargo >/dev/null 2>&1 || (echo "cargo not found — install rustup (optional)" && exit 1)
+	cd rust && cargo test
+	test-model: $(TEST_TOOL)
 	@mkdir -p models
 	./$(TEST_TOOL) models/tiny-test.rabbit
 
@@ -63,7 +67,6 @@ micro-hf:
 	python3 tools/convert_hf_to_rabbit.py --model-dir models/hf_micro_moe \
 		--out models/micro-hf-v2.rabbit --layout v2 --quant 8
 
-# GQA + Mixtral tensor names (w1/w2/w3, block_sparse_moe)
 mixtral-micro: $(TARGET)
 	@mkdir -p models
 	python3 tools/create_mixtral_micro.py --out-dir models/hf_mixtral_micro --seed 7
@@ -71,7 +74,6 @@ mixtral-micro: $(TARGET)
 		--out models/mixtral-micro.rabbit --layout v2 --quant 4
 	./$(TARGET) probe-v2 --model models/mixtral-micro.rabbit --prompt hi --tokens 8
 
-# Streaming converter offline paths (needs pip install safetensors)
 stream-mixtral: $(TARGET)
 	python3 tests/test_stream_mixtral.py
 
@@ -122,7 +124,6 @@ debug: clean $(TARGET)
 clean:
 	rm -f $(OBJ) $(TARGET) $(TEST_TOOL) $(TEST_BIN)
 
-# Live Mixtral-style MoE (TinyBrainBot 360M).
 live-moe: $(TARGET)
 	@mkdir -p models/tinybrainbot
 	@python3 -c "import huggingface_hub, safetensors, numpy" 2>/dev/null || \
@@ -150,7 +151,6 @@ live-moe: $(TARGET)
 		--tokenizer models/tinybrainbot.tok --prompt Hello --tokens 16
 	@echo "Chat: ./rabbit chat --model models/tinybrainbot-v2.rabbit --tokenizer models/tinybrainbot.tok"
 
-# Live ≥1B public MoE: allenai/OLMoE-1B-7B-0924 (7B total / ~1.3B active).
 LIVE_OLMOE_REPO ?= allenai/OLMoE-1B-7B-0924
 live-olmoe: $(TARGET)
 	@mkdir -p models/olmoe
