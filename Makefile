@@ -163,7 +163,7 @@ live-olmoe: $(TARGET)
 	|| ( echo "[live-olmoe] shards missing/small — trying curl for 3 shards..."; \
 	     for i in 1 2 3; do \
 	       f=model-0000$${i}-of-00003.safetensors; \
-	       sz=$$(stat -c gen models/olmoe/$$f 2>/dev/null || echo 0); \
+	       sz=$$(stat -c%s models/olmoe/$$f 2>/dev/null || echo 0); \
 	       if [ "$$sz" -lt 100000000 ]; then \
 	         curl -L --fail --retry 3 -o models/olmoe/$$f \
 	           "https://huggingface.co/$(LIVE_OLMOE_REPO)/resolve/main/$$f" \
