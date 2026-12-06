@@ -46,12 +46,14 @@ These are the best places for new contributors right now:
 4. **Extra offline stream tests** (Mixtral / Qwen / DeepSeek edge cases)
 5. **Request-log enhancements** — stream endpoints + cache hit/miss deltas
 6. **Good-first-issue friendly** micro fixes: error messages, help text, CI notes, docs clarity
+7. **Optional Rust** — parity tests for `rust/rabbit-gemv` vs C int4 path; see [docs/RUST.md](docs/RUST.md)
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for labels and workflow.
 
 ## Longer-term ideas (not committed)
 
 - Optional CUDA / Metal expert kernels for higher throughput hosts
+- Optional Rust `cdylib` kernels behind an env flag (C remains default)
 - Better tokenizer coverage and special-token handling
 - Lightweight model registry format for multi-host deployments
 
@@ -59,3 +61,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for labels and workflow.
 
 - Claiming Colibrì parity without real-model transformers parity
 - Copying Colibrì engines, UI, or containers
+- Making Rust a hard dependency of `make` / the default binary
