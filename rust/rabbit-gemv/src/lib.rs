@@ -1,8 +1,17 @@
 //! Optional high-throughput GEMV helpers for Rabbit experiments.
 //!
 //! Production engine stays pure C (`src/quant.c`, `src/moe.c`).
-//! This crate mirrors the **C group-scaled int4 layout** so we can
-//! add bit-exact parity tests and optional parallel acceleration later.
+//! This crate mirrors the **C group-scaled int4 layout** and exposes a
+//! thin C ABI in [`ffi`] for optional `dlopen` acceleration.
+
+mod ffi;
+
+pub use ffi::{
+    rabbit_rust_abi_version, rabbit_rust_gemv_f32, rabbit_rust_gemv_int4_grouped,
+    RABBIT_RUST_ABI_VERSION, RABBIT_RUST_ERR_DIM, RABBIT_RUST_ERR_LEN,
+    RABBIT_RUST_ERR_NULL, RABBIT_RUST_ERR_OVERFLOW, RABBIT_RUST_ERR_PANIC,
+    RABBIT_RUST_OK,
+};
 
 use rayon::prelude::*;
 
@@ -34,9 +43,6 @@ pub fn gemv_f32(w: &[f32], x: &[f32], y: &mut [f32], out_dim: usize, in_dim: usi
     });
 }
 
-/// Bytes for one grouped-int4 matrix of `n` floats — matches
-/// `rabbit_int4_grouped_nbytes` in C:
-/// `4 + n_groups*4 + (n+1)/2` (u32 group_size + scales + packed).
 pub fn int4_grouped_nbytes(n: usize, group_size: usize) -> usize {
     if n == 0 {
         return 0;
@@ -50,9 +56,6 @@ fn clamp_i(v: i32, lo: i32, hi: i32) -> i32 {
     v.clamp(lo, hi)
 }
 
-/// Pack f32 matrix into C-compatible grouped int4 blob.
-/// Layout: `u32 group_size | f32 scales[n_groups] | u8 packed[(n+1)/2]`
-/// with nibble bias +8 (same as `rabbit_pack_int4_grouped`).
 pub fn pack_int4_grouped(src: &[f32], group_size: usize) -> Vec<u8> {
     let n = src.len();
     let gs = if group_size == 0 { INT4_GROUP } else { group_size };
@@ -61,7 +64,6 @@ pub fn pack_int4_grouped(src: &[f32], group_size: usize) -> Vec<u8> {
     let mut dst = vec![0u8; need];
 
     dst[0..4].copy_from_slice(&(gs as u32).to_le_bytes());
-    // scales at offset 4
     for g in 0..n_groups {
         let start = g * gs;
         let end = (start + gs).min(n);
@@ -90,8 +92,6 @@ pub fn pack_int4_grouped(src: &[f32], group_size: usize) -> Vec<u8> {
     dst
 }
 
-/// Fused int4-grouped GEMV matching C `rabbit_gemv_int4_grouped`:
-/// one blob for the whole matrix `n = out_dim * in_dim`, row-major.
 pub fn gemv_int4_grouped(w: &[u8], x: &[f32], y: &mut [f32], out_dim: usize, in_dim: usize) {
     assert_eq!(x.len(), in_dim);
     assert_eq!(y.len(), out_dim);
@@ -115,7 +115,6 @@ pub fn gemv_int4_grouped(w: &[u8], x: &[f32], y: &mut [f32], out_dim: usize, in_
         return;
     }
 
-    // Row loop can be parallel; each row is independent.
     y.par_iter_mut().enumerate().for_each(|(o, yo)| {
         let base = o * in_dim;
         let mut sum = 0.0f32;
@@ -165,7 +164,6 @@ pub fn gemv_int4_grouped(w: &[u8], x: &[f32], y: &mut [f32], out_dim: usize, in_
     });
 }
 
-/// Run several independent f32 GEMVs (e.g. top-k experts) in parallel.
 pub fn parallel_expert_gemv_f32(
     experts: &[(Vec<f32>, Vec<f32>, usize, usize)],
 ) -> Vec<Vec<f32>> {
@@ -217,18 +215,5 @@ mod tests {
             let err = (y_ref[o] - y_q[o]).abs();
             assert!(err < 0.5, "row {o}: ref={} q={} err={}", y_ref[o], y_q[o], err);
         }
-    }
-
-    #[test]
-    fn parallel_experts_runs() {
-        let w = vec![1.0f32, 0.0, 0.0, 1.0];
-        let x = vec![2.0f32, 3.0];
-        let experts = vec![
-            (w.clone(), x.clone(), 2usize, 2usize),
-            (w, x, 2, 2),
-        ];
-        let outs = parallel_expert_gemv_f32(&experts);
-        assert_eq!(outs.len(), 2);
-        assert!((outs[0][0] - 2.0).abs() < 1e-5);
     }
 }

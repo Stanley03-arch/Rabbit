@@ -9,6 +9,11 @@
 #define RABBIT_INT4_GROUP 32
 #endif
 
+/* Optional Rust path (src/rust_gemv.c) — returns 1 if handled. */
+int rabbit_gemv_int4_grouped_rust(const uint8_t *W, size_t w_len,
+                                  const float *x, float *y,
+                                  int out_dim, int in_dim);
+
 void rabbit_dequant_int8(const int8_t *src, float *dst, int n, float scale) {
     if (!src || !dst || n <= 0) return;
     for (int i = 0; i < n; i++)
@@ -63,16 +68,6 @@ int rabbit_pack_int4(const float *src, int n, uint8_t *dst, float *out_scale) {
     return (n + 1) / 2;
 }
 
-/*
- * Group-scaled int4
- *
- * On-disk layout for one matrix (n elements):
- *   u32  group_size
- *   f32  scales[n_groups]     where n_groups = ceil(n / group_size)
- *   u8   packed[(n+1)/2]      two signed nibbles per byte, bias +8
- *
- * Returns total bytes written into dst (must be large enough).
- */
 int rabbit_pack_int4_grouped(const float *src, int n, int group_size,
                              uint8_t *dst, int dst_cap) {
     if (!src || !dst || n <= 0) return -1;
@@ -91,7 +86,6 @@ int rabbit_pack_int4_grouped(const float *src, int n, int group_size,
     float *scales = (float *)p;
     p += n_groups * 4;
 
-    /* compute per-group scales */
     for (int g = 0; g < n_groups; g++) {
         int start = g * group_size;
         int end = start + group_size;
@@ -104,7 +98,6 @@ int rabbit_pack_int4_grouped(const float *src, int n, int group_size,
         scales[g] = max_abs / 7.0f + 1e-8f;
     }
 
-    /* pack nibbles with group scale */
     for (int i = 0; i < n; i += 2) {
         int g0 = i / group_size;
         float s0 = scales[g0];
@@ -141,17 +134,8 @@ int rabbit_dequant_int4_grouped(const uint8_t *src, float *dst, int n) {
     return 0;
 }
 
-/*
- * GEMV: y[out] = W[out, in] * x[in]
- * W stored as group-scaled int4 (row-major, each row is `in_dim` elements).
- * Layout is one big grouped blob for the whole matrix (n = out_dim * in_dim).
- *
- * Fused path: dequant + dot in one pass — no per-row allocation, better cache use.
- */
-void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
-                              int out_dim, int in_dim) {
-    if (!W || !x || !y || out_dim <= 0 || in_dim <= 0) return;
-
+static void rabbit_gemv_int4_grouped_c(const uint8_t *W, const float *x, float *y,
+                                       int out_dim, int in_dim) {
     uint32_t group_size = 0;
     memcpy(&group_size, W, 4);
     if (group_size == 0 || group_size > 4096) {
@@ -170,7 +154,6 @@ void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
         float sum = 0.0f;
         int i = 0;
 
-        /* Process pairs of elements (one packed byte) when aligned */
         for (; i + 1 < in_dim; i += 2) {
             int flat0 = base + i;
             int flat1 = flat0 + 1;
@@ -193,6 +176,17 @@ void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
         }
         y[o] = sum;
     }
+}
+
+void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
+                              int out_dim, int in_dim) {
+    if (!W || !x || !y || out_dim <= 0 || in_dim <= 0) return;
+
+    size_t w_len = (size_t)rabbit_int4_grouped_nbytes(out_dim * in_dim, RABBIT_INT4_GROUP);
+    if (rabbit_gemv_int4_grouped_rust(W, w_len, x, y, out_dim, in_dim))
+        return;
+
+    rabbit_gemv_int4_grouped_c(W, x, y, out_dim, in_dim);
 }
 
 int rabbit_int4_grouped_nbytes(int n, int group_size) {
