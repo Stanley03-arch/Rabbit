@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <sys/types.h>
 
-#define RABBIT_VERSION "0.4.33"
+#define RABBIT_VERSION "0.4.34"
 #define RABBIT_MAGIC   "RABBIT01"
 #define RABBIT_MAX_CACHE_SLOTS 64
 #define RABBIT_INT4_GROUP 32
@@ -159,6 +159,9 @@ int  rabbit_dequant_int4_grouped(const uint8_t *src, float *dst, int n);
 void rabbit_gemv_int4_grouped(const uint8_t *W, const float *x, float *y,
                               int out_dim, int in_dim);
 int  rabbit_int4_grouped_nbytes(int n, int group_size);
+
+/* Optional Rust GEMV (dlopen when RABBIT_RUST_GEMV=1). */
+int  rabbit_rust_gemv_available(void);
 
 int  rabbit_tokenize(const char *text, int *out_ids, int max_ids);
 void rabbit_detokenize(int id, char *out, int out_size);

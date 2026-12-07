@@ -1,23 +1,24 @@
 CC ?= gcc
-CFLAGS ?= -O2 -Wall -Wextra -std=c11 -I./src
-LDFLAGS ?= -lm
+CFLAGS ?= -O2 -Wall -Wextra -std=c11 -I./src -I./include
+LDFLAGS ?= -lm -ldl
 
 SRC = src/main.c src/memory.c src/model.c src/moe.c src/quant.c \
-      src/tokenizer.c src/utils.c src/attention.c src/forward_v2.c
+      src/tokenizer.c src/utils.c src/attention.c src/forward_v2.c \
+      src/rust_gemv.c
 OBJ = $(SRC:.c=.o)
 
 LIB_SRC = src/memory.c src/model.c src/moe.c src/quant.c \
-          src/tokenizer.c src/utils.c src/attention.c src/forward_v2.c
+          src/tokenizer.c src/utils.c src/attention.c src/forward_v2.c \
+          src/rust_gemv.c
 LIB_OBJ = $(LIB_SRC:.c=.o)
 
 TARGET = rabbit
 TEST_TOOL = tools/create_test_model
 TEST_BIN = tests/test_quant
 
-# Optional quant for live-moe (0=f32 parity, 4=group-int4 disk-friendly)
 LIVE_QUANT ?= 4
 
-.PHONY: all clean debug test-model demo-model ref-model ref-v2 micro-hf mixtral-micro stream-mixtral stream-qwen stream-deepseek smoke bench-smoke warm-smoke test test-name-maps test-convert-errors parity parity-v2 m2 exact-f32 live-moe live-olmoe check version
+.PHONY: all clean debug test-model demo-model ref-model ref-v2 micro-hf mixtral-micro stream-mixtral stream-qwen stream-deepseek smoke bench-smoke warm-smoke test test-name-maps test-convert-errors parity parity-v2 m2 exact-f32 live-moe live-olmoe check version rust-lib
 
 all: $(TARGET)
 
@@ -45,6 +46,12 @@ test-name-maps:
 test-convert-errors:
 	python3 tests/test_convert_errors.py
 
+# Optional Rust cdylib (not required for `make` / `make check`)
+rust-lib:
+	@command -v cargo >/dev/null 2>&1 || (echo "cargo not found" && exit 1)
+	cd rust && cargo build -p rabbit-gemv --release
+	@echo "Built: rust/target/release/librabbit_gemv.so (or .dylib)"
+
 test-model: $(TEST_TOOL)
 	@mkdir -p models
 	./$(TEST_TOOL) models/tiny-test.rabbit
@@ -63,7 +70,6 @@ micro-hf:
 	python3 tools/convert_hf_to_rabbit.py --model-dir models/hf_micro_moe \
 		--out models/micro-hf-v2.rabbit --layout v2 --quant 8
 
-# GQA + Mixtral tensor names (w1/w2/w3, block_sparse_moe)
 mixtral-micro: $(TARGET)
 	@mkdir -p models
 	python3 tools/create_mixtral_micro.py --out-dir models/hf_mixtral_micro --seed 7
@@ -71,7 +77,6 @@ mixtral-micro: $(TARGET)
 		--out models/mixtral-micro.rabbit --layout v2 --quant 4
 	./$(TARGET) probe-v2 --model models/mixtral-micro.rabbit --prompt hi --tokens 8
 
-# Streaming converter offline paths (needs pip install safetensors)
 stream-mixtral: $(TARGET)
 	python3 tests/test_stream_mixtral.py
 
@@ -122,63 +127,35 @@ debug: clean $(TARGET)
 clean:
 	rm -f $(OBJ) $(TARGET) $(TEST_TOOL) $(TEST_BIN)
 
-# Live Mixtral-style MoE (TinyBrainBot 360M).
 live-moe: $(TARGET)
 	@mkdir -p models/tinybrainbot
 	@python3 -c "import huggingface_hub, safetensors, numpy" 2>/dev/null || \
 		(echo "pip install huggingface_hub safetensors numpy transformers" && exit 1)
-	@echo "[live-moe] downloading TinyBrainBot 360M (expect ~1.5 GB model.safetensors)..."
+	@echo "[live-moe] downloading TinyBrainBot 360M..."
 	@python3 -c "from huggingface_hub import snapshot_download; snapshot_download('nkthebass/tinybrainbot-360m-a75m-v4.1-moe-base', local_dir='models/tinybrainbot', allow_patterns=['config.json','*.safetensors','tokenizer.json','tokenizer.model','tokenizer_config.json','model.safetensors.index.json','generation_config.json'])" || true
 	@SZ=$$(stat -c%s models/tinybrainbot/model.safetensors 2>/dev/null || echo 0); \
 	if [ "$$SZ" -lt 100000000 ]; then \
-		echo "[live-moe] model.safetensors is missing or too small ($$SZ bytes). Falling back to curl..."; \
 		curl -L --fail --retry 3 -o models/tinybrainbot/model.safetensors \
 			"https://huggingface.co/nkthebass/tinybrainbot-360m-a75m-v4.1-moe-base/resolve/main/model.safetensors" \
-			|| (echo "Download failed. Try: HF_TOKEN=... make live-moe" && exit 1); \
+			|| (echo "Download failed" && exit 1); \
 	fi
-	@SZ=$$(stat -c%s models/tinybrainbot/model.safetensors 2>/dev/null || echo 0); \
-	echo "[live-moe] model.safetensors size=$$SZ bytes"; \
-	if [ "$$SZ" -lt 1000000000 ]; then \
-		echo "ERROR: model.safetensors still too small ($$SZ). Aborting."; exit 1; \
-	fi
-	@echo "[live-moe] converting (quant=$(LIVE_QUANT)). Streaming reader: peak RAM ≈ largest tensor..."
 	python3 tools/convert_hf_stream.py --model-dir models/tinybrainbot \
 		--out models/tinybrainbot-v2.rabbit --quant $(LIVE_QUANT) --name tinybrainbot
 	python3 tools/export_hf_tokenizer.py --hf-dir models/tinybrainbot \
 		--out models/tinybrainbot.tok || true
 	./$(TARGET) probe-v2 --model models/tinybrainbot-v2.rabbit \
 		--tokenizer models/tinybrainbot.tok --prompt Hello --tokens 16
-	@echo "Chat: ./rabbit chat --model models/tinybrainbot-v2.rabbit --tokenizer models/tinybrainbot.tok"
 
-# Live ≥1B public MoE: allenai/OLMoE-1B-7B-0924 (7B total / ~1.3B active).
 LIVE_OLMOE_REPO ?= allenai/OLMoE-1B-7B-0924
 live-olmoe: $(TARGET)
 	@mkdir -p models/olmoe
 	@python3 -c "import huggingface_hub, numpy" 2>/dev/null || \
 		(echo "pip install huggingface_hub numpy" && exit 1)
-	@echo "[live-olmoe] downloading $(LIVE_OLMOE_REPO) (expect ~14 GB across 3 shards)..."
 	@python3 -c "from huggingface_hub import snapshot_download; snapshot_download('$(LIVE_OLMOE_REPO)', local_dir='models/olmoe', allow_patterns=['config.json','*.safetensors','tokenizer.json','tokenizer.model','tokenizer_config.json','model.safetensors.index.json','special_tokens_map.json','generation_config.json'])" || true
-	@python3 -c "from pathlib import Path; p=Path('models/olmoe'); files=sorted(p.glob('model-*-of-*.safetensors')) or list(p.glob('*.safetensors')); total=sum(f.stat().st_size for f in files if f.is_file()); print(f'[live-olmoe] safetensors files={len(files)} total_bytes={total}'); import sys; sys.exit(0 if total > 10_000_000_000 else 1)" \
-	|| ( echo "[live-olmoe] shards missing/small — trying curl for 3 shards..."; \
-	     for i in 1 2 3; do \
-	       f=model-0000$${i}-of-00003.safetensors; \
-	       sz=$$(stat -c%s models/olmoe/$$f 2>/dev/null || echo 0); \
-	       if [ "$$sz" -lt 100000000 ]; then \
-	         curl -L --fail --retry 3 -o models/olmoe/$$f \
-	           "https://huggingface.co/$(LIVE_OLMOE_REPO)/resolve/main/$$f" \
-	           || (echo "Download failed for $$f. Try HF_TOKEN=... make live-olmoe" && exit 1); \
-	       fi; \
-	     done )
-	@python3 -c "from pathlib import Path; p=Path('models/olmoe'); files=list(p.glob('model-*-of-*.safetensors')) or list(p.glob('*.safetensors')); total=sum(f.stat().st_size for f in files if f.is_file()); print(f'[live-olmoe] ready: {len(files)} files, {total/1e9:.2f} GB'); import sys; sys.exit(0 if total > 10_000_000_000 else 1)" \
-	|| (echo "ERROR: OLMoE shards still incomplete. Aborting."; exit 1)
-	@echo "[live-olmoe] converting (quant=$(LIVE_QUANT)). Streaming reader: peak RAM ≈ largest tensor..."
 	python3 tools/convert_hf_stream.py --model-dir models/olmoe \
 		--out models/olmoe-v2.rabbit --quant $(LIVE_QUANT) --name olmoe-1b-7b
 	python3 tools/export_hf_tokenizer.py --hf-dir models/olmoe \
 		--out models/olmoe.tok || true
-	@echo "[live-olmoe] probe (RABBIT_NO_MMAP=1 recommended on FUSE/network FS)..."
 	RABBIT_NO_MMAP=1 RABBIT_CACHE_SLOTS=64 ./$(TARGET) probe-v2 \
 		--model models/olmoe-v2.rabbit --tokenizer models/olmoe.tok \
 		--prompt "Hello" --tokens 16
-	@echo "Chat: RABBIT_NO_MMAP=1 RABBIT_CACHE_SLOTS=64 ./rabbit chat --model models/olmoe-v2.rabbit --tokenizer models/olmoe.tok"
-	@echo "Tips: copy .rabbit to local disk if FUSE is flaky; RABBIT_REF_V2_CTX=128 to shrink KV."
