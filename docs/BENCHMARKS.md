@@ -28,10 +28,20 @@ Environment that affects numbers:
 | Model | Hardware note | Tokens | Runs | Avg latency (ms) | Tok/s | Cache hit rate / notes | Date |
 |-------|---------------|--------|------|------------------|-------|------------------------|------|
 | tiny-test / ref-v2 micro | CI / typical laptop | 32 | 5 | — | — | — | — |
+| ref-v2 micro | Apple M1 Pro / 16 GB, macOS 26.6.2, arm64 | 32 requested (34 incl. prompt) | 5 | 1.201 | 28,319.17 | 1,360 hits, 0 misses during timed decode | 2026-12-10 |
 | TinyBrainBot 360M int4 | ~8–16 GB RAM laptop | 32 | 5 | — | — | often >95% after warm | — |
 | OLMoE-1B-7B int4 | 16 GB+ recommended | 16–32 | 3–5 | — | — | use `RABBIT_NO_MMAP=1` + warm | — |
 
 **This table is intentionally incomplete.** Filling real numbers is one of the highest-value contributions right now.
+
+The Apple M1 Pro row used commit `7c68fbe`, Apple Clang 21.0.0 and default
+Rabbit environment settings. Build with `make`, generate the model with
+`make ref-v2` (requires NumPy), then run:
+
+```bash
+./rabbit warm --model models/ref-v2.rabbit --tokens 16
+./rabbit bench --model models/ref-v2.rabbit --tokens 32 --runs 5 --json
+```
 
 ### How to contribute a row (step-by-step)
 
