@@ -64,3 +64,65 @@ static double now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
+
+static void cache_snapshot(const RabbitModel *m,
+                           uint64_t *hits, uint64_t *misses, uint64_t *inserts,
+                           uint64_t *evictions, uint64_t *bytes_copied) {
+    rabbit_cache_stats_ex(m ? m->cache : NULL, hits, misses, inserts,
+                          evictions, bytes_copied, NULL, NULL);
+}
+
+static int cmd_probe(int argc, char **argv) {
+    const char *model_path = NULL;
+    const char *prompt = "hi";
+
+    for (int i = 2; i < argc; i++) {
+        if ((strcmp(argv[i], "--model") == 0) && i + 1 < argc)
+            model_path = argv[++i];
+        else if ((strcmp(argv[i], "--prompt") == 0) && i + 1 < argc)
+            prompt = argv[++i];
+        else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_usage(argv[0]);
+            return 0;
+        } else {
+            fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            return 1;
+        }
+    }
+    if (!model_path) {
+        fprintf(stderr, "error: --model required\n");
+        return 1;
+    }
+
+    RabbitModel *m = rabbit_load(model_path);
+    if (!m) return 1;
+
+    int dim = m->hidden_dim;
+    float *h = (float *)rabbit_xcalloc((size_t)dim, sizeof(float));
+
+    if (rabbit_ref_forward(m, prompt, h) != 0) {
+        fprintf(stderr, "error: ref_forward failed\n");
+        free(h);
+        rabbit_free(m);
+        return 1;
+    }
+
+    double sum = 0.0, l1 = 0.0, l2 = 0.0;
+    for (int i = 0; i < dim; i++) {
+        sum += h[i];
+        l1 += fabs((double)h[i]);
+        l2 += (double)h[i] * (double)h[i];
+    }
+    l2 = sqrt(l2);
+
+    printf("PROBE prompt=%s dim=%d sum=%.8f l1=%.8f l2=%.8f first8=", prompt, dim, sum, l1, l2);
+    for (int i = 0; i < dim && i < 8; i++) {
+        if (i) printf(",");
+        printf("%.8f", h[i]);
+    }
+    printf("\n");
+
+    free(h);
+    rabbit_free(m);
+    return 0;
+}
