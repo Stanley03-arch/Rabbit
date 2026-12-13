@@ -41,3 +41,26 @@ static void print_usage(const char *prog) {
         "  ./rabbit probe-v2 --model models/mixtral-micro.rabbit --prompt hi --tokens 8\n",
         rabbit_version(), prog, prog, prog, prog, prog, prog, prog);
 }
+
+static void try_load_tokenizer(const char *tok_path, const char *vocab_path) {
+    if (tok_path) {
+        if (rabbit_tokenizer_load_bpe(tok_path) == 0) {
+            fprintf(stderr, "tokenizer: BPE loaded (%d tokens)\n", rabbit_tokenizer_vocab());
+            return;
+        }
+        fprintf(stderr, "warning: could not load BPE %s\n", tok_path);
+    }
+    if (vocab_path) {
+        if (rabbit_tokenizer_load_vocab(vocab_path) == 0) {
+            fprintf(stderr, "tokenizer: word vocab loaded (%d)\n", rabbit_tokenizer_vocab());
+            return;
+        }
+        fprintf(stderr, "warning: could not load vocab %s (byte mode)\n", vocab_path);
+    }
+}
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
