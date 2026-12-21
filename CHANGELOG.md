@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixes
+- Honor `RABBIT_NO_MMAP=1` when loading experts from disk on WSL and other POSIX systems.
+
 ### Features
 - JSONL request log helper + patches under `tools/PATCHES/`
 - Expanded HF name maps + converter error tests

@@ -128,7 +128,7 @@ static int choose_cache_slots(size_t expert_size, size_t budget, size_t dense_si
 }
 
 static void pin_shared_experts(RabbitModel *m) {
-    if (!m || !m->cache || !m->expert_map) return;
+    if (!m || !m->cache) return;
     uint32_t n_shared = 0;
     memcpy(&n_shared, m->hdr.reserved + 12, 4);
     if (n_shared == 0 || n_shared > 64) return;
@@ -140,7 +140,10 @@ static void pin_shared_experts(RabbitModel *m) {
             int local = routed + (int)s;
             if (local >= epl) break;
             int gid = rabbit_expert_global_id(m, layer, local);
-            const void *ptr = rabbit_expert_ptr(m, gid);
+            /* Without a mapping, routed experts need a free cache slot too. */
+            if (!m->expert_map && pinned >= m->cache_slots - 1) break;
+            const void *ptr = m->expert_map ? rabbit_expert_ptr(m, gid)
+                                            : rabbit_fetch_expert(m, gid, 1);
             if (ptr && rabbit_cache_pin(m->cache, gid, ptr) == 0)
                 pinned++;
         }
@@ -319,23 +322,31 @@ RabbitModel *rabbit_load(const char *path) {
             return NULL;
         }
     }
-    close(fd);
 
-    void *base = NULL;
-    size_t map_size = 0;
-    int map_fd = -1;
-    if (rabbit_mmap_file(path, &base, &map_size, &map_fd) == 0) {
-        size_t expert_offset = sizeof(RabbitHeader) + (size_t)hdr.dense_size;
-        if (expert_offset < map_size && m->n_expert_records > 0) {
-            m->expert_map_base = base;
-            m->expert_map_size = map_size;
-            m->expert_fd = map_fd;
-            m->expert_map = (uint8_t *)base + expert_offset;
-        } else {
-            rabbit_munmap_file(base, map_size, map_fd);
-        }
+    size_t expert_offset = sizeof(hdr) + m->dense_size;
+    const char *no_mmap = getenv("RABBIT_NO_MMAP");
+    if (no_mmap && strcmp(no_mmap, "1") == 0) {
+        /* Transfer the open descriptor to the model for positional reads. */
+        m->expert_fd = fd;
+        m->expert_file_offset = (off_t)expert_offset;
     } else {
-        fprintf(stderr, "warning: could not memory-map model file (experts may be slow)\n");
+        close(fd);
+
+        void *base = NULL;
+        size_t map_size = 0;
+        int map_fd = -1;
+        if (rabbit_mmap_file(path, &base, &map_size, &map_fd) == 0) {
+            if (expert_offset < map_size && m->n_expert_records > 0) {
+                m->expert_map_base = base;
+                m->expert_map_size = map_size;
+                m->expert_fd = map_fd;
+                m->expert_map = (uint8_t *)base + expert_offset;
+            } else {
+                rabbit_munmap_file(base, map_size, map_fd);
+            }
+        } else {
+            fprintf(stderr, "warning: could not memory-map model file (experts may be slow)\n");
+        }
     }
 
     m->cache = rabbit_cache_create(m->cache_slots);
