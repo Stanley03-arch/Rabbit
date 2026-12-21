@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +32,9 @@ def ensure_model() -> Path:
     return model_path
 
 
-def run_c_probe(rabbit: Path, model: Path, prompt: str, n_new: int) -> list[int]:
+def run_c_probe(
+    rabbit: Path, model: Path, prompt: str, n_new: int, *, env: dict[str, str] | None = None
+) -> list[int]:
     proc = subprocess.run(
         [
             str(rabbit),
@@ -42,6 +46,7 @@ def run_c_probe(rabbit: Path, model: Path, prompt: str, n_new: int) -> list[int]
             "--tokens",
             str(n_new),
         ],
+        env=env,
         capture_output=True,
         text=True,
         timeout=120,
@@ -67,9 +72,22 @@ def main() -> int:
     prompts = ["hi", "ab", "MoE"]
     n_new = 32
 
+    # Exercise the documented fallback even on hosts where mmap succeeds.
+    pread_env = dict(os.environ, RABBIT_NO_MMAP="1", RABBIT_CACHE_SLOTS="2")
+    stats = json.loads(
+        subprocess.check_output(
+            [str(rabbit), "stats", "--model", str(model_path)], env=pread_env, timeout=30
+        )
+    )
+    if stats["expert_mapped"] or stats["cache_slots"] != 2:
+        raise RuntimeError(f"expected pread with two cache slots, got {stats}")
+
     for prompt in prompts:
         py_ids = greedy_generate(m, prompt, n_new)
         c_ids = run_c_probe(rabbit, model_path, prompt, n_new)
+        pread_ids = run_c_probe(rabbit, model_path, prompt, n_new, env=pread_env)
+        if pread_ids != py_ids:
+            raise RuntimeError(f"pread mismatch for {prompt!r}: {pread_ids} vs {py_ids}")
         if py_ids != c_ids:
             print(f"parity-ref-v2: FAIL prompt={prompt!r}", file=sys.stderr)
             print(f"  numpy: {py_ids}", file=sys.stderr)

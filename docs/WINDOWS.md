@@ -1,103 +1,77 @@
-# Windows notes — large models, mmap, and pread
+# Large MoE models on Windows and WSL2
 
-Rabbit's expert path prefers `mmap` for speed. On Windows (and on flaky
-FUSE/network mounts under WSL), full-file mapping of multi-GB `.rabbit`
-files can fail or later raise I/O errors.
+Use the Linux build of Rabbit in WSL2 for large checkpoints. If a network or
+FUSE mount stalls on the first token, reports an `mmap` error, or raises
+`SIGBUS` partway through a run, try the same checkpoint on local disk first.
+Copy the source shards locally **before** conversion, or copy the finished
+`.rabbit` file and its matching `.tok` together before running Rabbit.
 
-## Recommended settings
+## 1. Copy an OLMoE checkpoint and check the read path (WSL2 Bash)
 
-```bat
-set RABBIT_NO_MMAP=1
-set RABBIT_CACHE_SLOTS=64
-rabbit.exe chat --model models\olmoe-v2.rabbit --tokenizer models\olmoe.tok
+Run the Bash examples from `~/Rabbit`, the checkout in your default WSL2 distribution.
+Replace `/mnt/c/Model Share` with the directory holding your converted files
+(`C:\Model Share` in Windows). Check that you have room for a second copy.
+
+```bash
+make
+src="/mnt/c/Model Share"
+mkdir -p models/local
+cp -i "$src/olmoe-v2.rabbit" "$src/olmoe.tok" models/local/
+
+export RABBIT_NO_MMAP=1
+export RABBIT_CACHE_SLOTS=64
+export RABBIT_MEM_BUDGET_MB=3072
+./rabbit stats --model models/local/olmoe-v2.rabbit
 ```
 
-Or PowerShell:
+Look for `"expert_mapped": false` and `"cache_slots": 64`. With
+`RABBIT_NO_MMAP=1`, Rabbit keeps the file open and uses `pread` to read an
+expert on a cache miss. Dense weights still occupy RAM. The 3072 MiB budget
+is an example for a machine with that much memory to spare. If `over_budget`
+is true, reduce the slot count and check again before starting chat.
+
+In the same shell, try a short run with the matching tokenizer.
+
+```bash
+./rabbit warm --model models/local/olmoe-v2.rabbit --tokenizer models/local/olmoe.tok --tokens 16
+./rabbit chat --model models/local/olmoe-v2.rabbit --tokenizer models/local/olmoe.tok
+```
+
+`warm` prints a `WARM` line with cache hits and misses. It can warm the OS
+file cache. Each new `chat` process starts with its own expert cache.
+Run `unset RABBIT_NO_MMAP RABBIT_CACHE_SLOTS RABBIT_MEM_BUDGET_MB` to restore
+automatic settings in this shell.
+
+## 2. Start the same local model from PowerShell
+
+After the copy above, run either line from PowerShell. Each command sets the
+variables inside WSL for that invocation. Single quotes keep the Linux commands
+together, and `~/Rabbit` refers to the Linux checkout.
 
 ```powershell
-$env:RABBIT_NO_MMAP = "1"
-$env:RABBIT_CACHE_SLOTS = "64"
-.\rabbit.exe chat --model models\olmoe-v2.rabbit --tokenizer models\olmoe.tok
+wsl.exe --exec bash -c 'cd ~/Rabbit && RABBIT_NO_MMAP=1 RABBIT_CACHE_SLOTS=64 RABBIT_MEM_BUDGET_MB=3072 ./rabbit stats --model models/local/olmoe-v2.rabbit'
+wsl.exe --exec bash -c 'cd ~/Rabbit && RABBIT_NO_MMAP=1 RABBIT_CACHE_SLOTS=64 RABBIT_MEM_BUDGET_MB=3072 ./rabbit chat --model models/local/olmoe-v2.rabbit --tokenizer models/local/olmoe.tok'
 ```
 
-## What `RABBIT_NO_MMAP=1` does
+The Windows launchers (`rabbit.bat` and `rabbit.ps1`) expect a Windows
+executable. Use `wsl.exe` for the Linux binary built by `make`.
 
-- Skips `mmap` of the model file.
-- Keeps an open file descriptor and loads experts with **`pread`** into the
-  expert cache on miss (see v0.4.24).
-- Shared-expert pinning still works.
+## 3. Check a small model first (WSL2 Bash)
 
-## Practical recipes for large MoE (WSL2)
+To separate a build problem from a storage or memory issue, generate the
+reference model locally with Python 3 and NumPy. This needs no checkpoint download.
 
-### OLMoE-1B-7B style (int4, ~6 GB)
-
-```bat
-REM Copy model to local disk first (important)
-copy \\network\share\olmoe-int4.rabbit C:\Models\
-
-set RABBIT_NO_MMAP=1
-set RABBIT_CACHE_SLOTS=64
-set RABBIT_REF_V2_CTX=64
-set RABBIT_MEM_BUDGET_MB=2048
-
-rabbit.exe warm  --model C:\Models\olmoe-int4.rabbit --tokens 16
-rabbit.exe chat  --model C:\Models\olmoe-int4.rabbit --temp 0.7
-rabbit.exe bench --model C:\Models\olmoe-int4.rabbit --tokens 32 --runs 3 --json
+```bash
+make all ref-v2
+RABBIT_NO_MMAP=1 RABBIT_CACHE_SLOTS=2 ./rabbit warm --model models/ref-v2.rabbit --tokens 8
 ```
 
-### Tiny / constrained 4 GB laptop
+## Troubleshooting
 
-```bat
-set RABBIT_NO_MMAP=1
-set RABBIT_CACHE_SLOTS=24
-set RABBIT_REF_V2_CTX=32
-set RABBIT_MEM_BUDGET_MB=1024
-
-rabbit.exe warm --model models\tiny-test.rabbit --tokens 8
-rabbit.exe chat --model models\tiny-test.rabbit
-```
-
-### PowerShell one-liner (WSL-friendly)
-
-```powershell
-$env:RABBIT_NO_MMAP="1"; $env:RABBIT_CACHE_SLOTS="64"; .\rabbit.exe warm --model models\olmoe.rabbit --tokens 16; .\rabbit.exe chat --model models\olmoe.rabbit
-```
-
-## WSL / network drives
-
-1. Prefer copying the `.rabbit` file to a local NTFS or ext4 path (`/tmp`,
-   `C:\Models\...`) before chat.
-2. If you must keep the file on a network share, always set `RABBIT_NO_MMAP=1`.
-3. Warm the cache once so subsequent tokens hit RAM:
-
-```bat
-set RABBIT_NO_MMAP=1
-rabbit.exe warm --model models\olmoe-v2.rabbit --tokens 16
-rabbit.exe chat --model models\olmoe-v2.rabbit
-```
-
-## What "flaky mmap" looks like
-
-| Symptom | What is happening | Fix |
-|---------|-------------------|-----|
-| Hang on first token, then SIGBUS / crash | mmap of large file on FUSE/network failed mid-page | `RABBIT_NO_MMAP=1` + copy to local disk |
-| Extremely slow first 5–10 tokens, then normal | Cold expert cache + slow network reads | Run `rabbit warm` once |
-| Instant crash or `mmap` error on load | Large model on network/FUSE drive | `RABBIT_NO_MMAP=1` + copy to local disk |
-| High RAM use / OOM on 4 GB machine | Too many cache slots + large KV | Lower `RABBIT_CACHE_SLOTS` and `RABBIT_REF_V2_CTX` |
-| `rabbit.bat` fails to find binary | Not built yet | Run `make` under WSL or rebuild |
-
-## Build
-
-Use the included `rabbit.bat` / `rabbit.ps1` helpers, or build under WSL with
-the normal `Makefile` (`make`). The pread path is POSIX (`pread`); on native
-Win32 without WSL, map or copy experts through the C runtime read path as
-needed — WSL is the supported large-model path today.
-
-## Related env vars
-
-| Variable | Purpose |
-|----------|---------|
-| `RABBIT_NO_MMAP=1` | Expert load via pread + cache |
-| `RABBIT_CACHE_SLOTS=N` | Expert cache capacity (max 64) |
-| `RABBIT_REF_V2_CTX=N` | KV window (16–256) for low-RAM decode |
-| `RABBIT_MEM_BUDGET_MB` | Dense + cache budget |
+| Symptom | What to check |
+|---|---|
+| Hang, `SIGBUS`, or I/O error on a mounted drive | Check that the copy finished and the file is unchanged. Retry from the WSL filesystem with `RABBIT_NO_MMAP=1`. |
+| First token is slow, then generation speeds up | Compare two short runs on local disk. A cold file cache can also delay the first read. |
+| `expert_mapped` is still true | Rebuild with `make` and set the variables in the same Linux command or shell that launches Rabbit. |
+| `dense section ... exceeds memory budget` | Choose a smaller model or raise `RABBIT_MEM_BUDGET_MB` only if RAM permits. Reducing the expert cache cannot shrink the dense weights. |
+| Memory pressure during chat | Lower `RABBIT_CACHE_SLOTS` (1–64). For ref-v2, try `RABBIT_REF_V2_CTX=64` to shorten the KV window (16–256). |
