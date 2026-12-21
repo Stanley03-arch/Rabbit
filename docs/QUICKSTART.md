@@ -49,16 +49,8 @@ make live-olmoe        # OLMoE-1B-7B (larger)
 
 ### Windows / WSL (large models)
 
-Large checkpoints on network or FUSE drives often need the pread path:
-
-```bash
-export RABBIT_NO_MMAP=1
-export RABBIT_CACHE_SLOTS=64
-./rabbit warm --model models/your-model.rabbit --tokens 16
-./rabbit chat --model models/your-model.rabbit
-```
-
-Prefer copying the `.rabbit` file to a local disk first.  
-Full recipes and failure symptoms: **[WINDOWS.md](WINDOWS.md)**.
+For a large checkpoint on a network or FUSE mount, start with a local copy.
+The [WSL2 Bash and PowerShell examples](WINDOWS.md) show how to run it with
+`RABBIT_NO_MMAP=1` and verify the read path with `rabbit stats`.
 
 See also [BENCHMARKS.md](BENCHMARKS.md) for how to record numbers.
